@@ -212,9 +212,14 @@ def frage_bauen(fach, t, n, schl, nr, abschnitt, q):
         typ = 'negativ' if q['typ'] == 'negativ' else 'positiv'
         optionen = [{'t': o, 'w': w, 'richtig': c, 'erg': e, 'fest': bool(_fmt().PIN.search(o))}
                     for o, w, c, e in optionen_mischen(f'{fach}-{t["rank"]}-{schl}', q)]
-    return {'id': f'{t["rank"]}.{schl}', 'nr': nr, 'abschnitt': abschnitt, 'mal': mal, 'typ': typ,
-            'stamm': stamm, 'aussagen': aussagen, 'optionen': optionen, 'loesung': loesung,
-            'neu': list(q['neu']), 'institut': institut, 'hinweis': hinweis, 'ids': ids, 'herkunft': kurz}
+    frage = {'id': f'{t["rank"]}.{schl}', 'nr': nr, 'abschnitt': abschnitt, 'mal': mal, 'typ': typ,
+             'stamm': stamm, 'aussagen': aussagen, 'optionen': optionen, 'loesung': loesung,
+             'neu': list(q['neu']), 'institut': institut, 'hinweis': hinweis, 'ids': ids, 'herkunft': kurz}
+    # Eigene Frage aus einem Bruchstück (Zeile EIGEN der Quelle): Feld nur dann, Text = was überliefert war.
+    # Fehlt das Feld, bleiben alle übrigen Fragen byte-gleich zu früheren Bauten
+    if q.get('eigen'):
+        frage['eigen'] = q['eigen']
+    return frage
 
 
 def erklaerungen_lesen(pfad, fehler):
@@ -323,6 +328,8 @@ def bauen(fach, fehler):
                     abschnitte.append({'titel': sub, 'text': gruppen_absetzen(o['subs'][sub]) if sub in o['subs'] else ''})
             nr += 1
             frage = frage_bauen(fach, t, n, schl, nr, akt, q)
+            if 'eigen' in frage and frage['typ'] not in ('positiv', 'negativ'):
+                fehler.append(f'{frage["id"]}: eigene Frage ohne Optionen oder ohne Lösung')
             if schl in erkl:
                 erklaerungen_einsetzen(frage, erkl[schl], frage['id'], fehler)
             fragen.append(frage)
@@ -368,8 +375,10 @@ def md_fragen(text):
             continue
         m = kern.FRAGE.match(z)
         if m:
+            # eigen: render.py hängt " · eigene Frage" an den Fragekopf einer eigenen Frage aus einem Bruchstück
             akt = {'rang': rang, 'nr': int(m.group(1)), 'zeile': i + 1, 'stamm': None, 'optionen': [],
-                   'merkmale': [], 'loesung': None, 'nicht_ueberliefert': False}
+                   'merkmale': [], 'loesung': None, 'nicht_ueberliefert': False,
+                   'eigen': z.rstrip().endswith(' · eigene Frage')}
             aus.append(akt)
             continue
         if akt is None:
@@ -418,6 +427,8 @@ def lernskript_pruefen(daten, text):
                 continue
             if kern.normal(f['stamm']) != kern.normal(q['stamm']):
                 abw.append(f'{ort}: Stamm weicht ab: {f["stamm"]!r} / {q["stamm"]!r}')
+            if f['eigen'] != ('eigen' in q):
+                abw.append(f'{ort}: Kennzeichen eigene Frage weicht ab: Lernskript {f["eigen"]} / App {"eigen" in q}')
             # Optionen nach normal() in gleicher Reihenfolge; [.. for o in ..] = Liste der normalisierten Texte
             soll = [kern.normal(o['t']) for o in q['optionen']]
             if f['optionen'] != soll:
@@ -517,6 +528,42 @@ def probe_zuordnen(daten, roh, text, name):
     return ids, abw
 
 
+# ---------- Kernfakten zu Themen ohne Altfrage ----------
+
+def kernfakten_lesen(text, fehler):
+    """Kernfakten-Datei in eine Liste [{gruppe, titel, kern}] in Dateireihenfolge.
+
+    Aufbau: `# <Gruppe>` beginnt eine Gruppe, `## <Thema>` ein Thema, alles bis zur nächsten Überschrift ist sein
+    Kern (Markdown). Thema vor der ersten Gruppe, Thema ohne Text und doppelter Titel sind Fehler.
+    """
+    aus, gruppe, akt = [], None, None
+    # Ein Byte-Order-Mark am Dateianfang (manche Windows-Editoren setzen es) würde die erste Überschrift verdecken
+    text = text.removeprefix(chr(0xFEFF))
+    for nr, roh in enumerate(text.split('\n'), 1):
+        z = roh.removesuffix('\r')
+        if z.startswith('# '):
+            gruppe, akt = z[2:].strip(), None
+            continue
+        if z.startswith('## '):
+            if gruppe is None:
+                fehler.append(f'Kernfakten Zeile {nr}: Thema vor der ersten Gruppe')
+            akt = {'gruppe': gruppe, 'titel': z[3:].strip(), 'kern': []}
+            aus.append(akt)
+            continue
+        if akt is not None:
+            akt['kern'].append(z)
+        elif z.strip():
+            fehler.append(f'Kernfakten Zeile {nr}: Text außerhalb eines Themas')
+    titel = [t['titel'] for t in aus]
+    for t in aus:
+        t['kern'] = '\n'.join(t['kern']).strip()
+        if not t['kern']:
+            fehler.append(f'Kernfakten: {t["titel"]} ohne Text')
+        if titel.count(t['titel']) > 1:
+            fehler.append(f'Kernfakten: {t["titel"]} doppelt')
+    return aus
+
+
 # ---------- Ablauf ----------
 
 def lesen(pfad):
@@ -559,6 +606,14 @@ def main(argv):
         fehler += abw
         daten['probeklausuren'].append({'name': name, 'minuten': cfg['minuten'], 'fragen': ids})
 
+    # Kernfakten zu Blueprint-Themen ohne Altfrage, nur wenn das Fach eine Datei dafür nennt.
+    # Eigener Teil der Daten: Plan, Sammlungen und Lernstand rechnen nur mit den Themen
+    if cfg.get('kernfakten'):
+        if os.path.exists(cfg['kernfakten']):
+            daten['ohneAltfrage'] = kernfakten_lesen(lesen(cfg['kernfakten']), fehler)
+        else:
+            fehler.append(f'Kernfakten fehlen: {cfg["kernfakten"]}')
+
     if fehler:
         print(f'{len(fehler)} Abweichungen, nichts geschrieben:')
         for f in fehler:
@@ -579,6 +634,9 @@ def main(argv):
           f'{bruch} Bruchstücke, {leer} leere Bruchstücke weggelassen')
     print('Typen: ' + ', '.join(f'{k} {v}' for k, v in typen.items()))
     print('Probeklausuren: ' + ', '.join(f'{p["name"]} {len(p["fragen"])} Fragen' for p in daten['probeklausuren']))
+    eigen = sum(1 for q in alle if 'eigen' in q)
+    if eigen or daten.get('ohneAltfrage'):
+        print(f'Eigene Fragen aus Bruchstücken: {eigen} · Kernfakten ohne Altfrage: {len(daten.get("ohneAltfrage", []))}')
     print(f'geschrieben: {ziel}')
     return 0
 

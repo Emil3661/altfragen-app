@@ -70,12 +70,14 @@ Alle im Ordner `Altfragen-App`, angelegt vom Werkzeug `veroeffentlichen.py` übe
           "institut": ["Institut wertet „…“ (Klausureinsicht 21/22)"],
           "hinweis": ["<Text>"],
           "ids": "1920-02 · 2223-21",
-          "herkunft": "22/23, 19/20"
+          "herkunft": "22/23, 19/20",
+          "eigen": "überliefert: Stamm und Option „erhöhte Virulenz“"
         }
       ]
     }
   ],
-  "probeklausuren": [{"name": "Probeklausur 1", "minuten": 45, "fragen": ["1.Q05", "…"]}]
+  "probeklausuren": [{"name": "Probeklausur 1", "minuten": 45, "fragen": ["1.Q05", "…"]}],
+  "ohneAltfrage": [{"gruppe": "Hämatologie und Onkologie", "titel": "Tumorlyse-Syndrom", "kern": "<Markdown>"}]
 }
 ```
 
@@ -83,6 +85,8 @@ Alle im Ordner `Altfragen-App`, angelegt vom Werkzeug `veroeffentlichen.py` übe
 - `plan`: `rang` = Themen nach Rang. `block-stufe` = Blöcke in Reihenfolge, darin Stufe A, dann B; alle C-Themen danach als „nur bei Zeit“
 - `id` = `<rang>.<Qnn>` aus der Quelle, bleibt über Neubauten stabil. `nr` = Nummer im Lernskript (`**Frage nr**`), leere Bruchstücke zählen nicht mit
 - `optionen` in der Reihenfolge des Lernskripts. `richtig` = anzukreuzen (bei negativ gestellten Fragen die falsche Aussage). `erg` = nicht überliefert, ergänzt. `fest` = Sammeloption („alle genannten“), bleibt beim Neumischen am Ende. Leer bei `offen` und `fragment`
+- `eigen`: nur bei eigenen Fragen aus einem Bruchstück, sonst fehlt das Feld. Text = was überliefert war. Die Frage ist eine vollständige `positiv`- oder `negativ`-Frage und zählt wie jede andere (Plan, Tempo, Sammlungen), die App kennzeichnet sie im Fragekopf mit E. In Probeklausuren kommt sie nicht vor. Quelle: Zeile `EIGEN: <Text>` der Frage in `out/NN.txt`, im Lernskript ` · eigene Frage` am Fragekopf
+- `ohneAltfrage`: optional, Kernfakten zu Blueprint-Themen ohne Altfrage, in Reihenfolge der Quelldatei (`kernfakten` in `faecher.py`: `# Gruppe`, `## Thema`, darunter Markdown). Die App zeigt sie am Ende der Themenliste als Klappfelder. Sie berühren weder Plan noch Sammlungen, Lernstand oder Hunt
 - `loesung` nur bei `offen` und `fragment`, sonst `null`
 - `aussagen` nur bei Kombinationsfragen, sonst `null`
 - `abschnitte[].text` leer = Unterthema ohne eigene Notiz, gliedert im Lernskript nur die Fragen. Die App zeigt im Kern nur Unterthemen mit Text als Klappfeld

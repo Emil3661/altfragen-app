@@ -6,7 +6,7 @@
   const M = Markdown;
   const D = Drive;
   const BEREICH = 'https://www.googleapis.com/auth/drive.file';
-  const VERSION = '1.9';
+  const VERSION = '1.10';
 
   // ---------- Ablage im Browser (IndexedDB) ----------
   // Schlüssel-Wert-Speicher: konfig, fragen:<fach>, fortschritt:<fach>. Größer als localStorage erlaubt.
@@ -725,7 +725,23 @@
         el('span', { class: 'balken-zahl', text: info.join(' · ') }),
         el('span', { class: 'balken-spur' }, wert)));
     }
+    teile.push(...ohneAltfrage(d));
     teile.push(statusZeile());
+    return teile;
+  }
+
+  // Kernfakten zu Blueprint-Themen ohne Altfrage, am Ende der Themenliste: je Gruppe eine Überschrift, je Thema ein
+  // Klappfeld. Nur Lesestoff, ohne Fragen und ohne Lernstand. Fehlt das Feld (andere Fächer), bleibt die Liste leer
+  function ohneAltfrage(d) {
+    const liste = d.ohneAltfrage || [];
+    if (!liste.length) return [];
+    const teile = [el('h3', { class: 'abschnitt', text: `Ohne Altfrage · ${liste.length} Blueprint-Themen` }),
+      el('p', { class: 'unter klein', text: 'Nur Kernfakten, nach M2 und IMPP geordnet. Erst wenn die Altfragen sitzen.' })];
+    let gruppe;
+    for (const t of liste) {
+      if (t.gruppe && t.gruppe !== gruppe) { gruppe = t.gruppe; teile.push(el('div', { class: 'marke', text: gruppe })); }
+      teile.push(el('details', { class: 'mehr kernfakt' }, el('summary', { text: t.titel }), md(t.kern)));
+    }
     return teile;
   }
 
@@ -870,8 +886,11 @@
     const nFalsch = K.falschZahl(q, f.versuche[id]);
     const zeigen = !probe || runde.probe.abgegeben;
     const gefragt = [q.mal > 1 ? `${q.mal}× gefragt` : null, q.herkunft || null].filter(Boolean).join(' · ');
-    if (zeigen && (gefragt || nFalsch)) {
-      teile.push(el('div', { class: 'marke herkunft' }, gefragt || null, gefragt && nFalsch ? ' · ' : null,
+    // Eigene Frage aus einem Bruchstück: kleines E vorn in derselben Zeile, schon vor dem Lösen sichtbar
+    const eigen = q.eigen ? el('span', { class: 'eigen' }, el('span', { class: 'eigen-e', text: 'E' }), ' eigene Frage aus Bruchstück') : null;
+    if (zeigen && (gefragt || nFalsch || eigen)) {
+      teile.push(el('div', { class: 'marke herkunft' }, eigen, eigen && (gefragt || nFalsch) ? ' · ' : null,
+        gefragt || null, gefragt && nFalsch ? ' · ' : null,
         nFalsch ? el('span', { class: 'rot', text: `${nFalsch}× falsch` }) : null));
     }
     teile.push(el('p', { class: 'stamm' }, mdZeile(q.stamm)));
@@ -1010,6 +1029,8 @@
       teile.push(el('div', { class: 'extra' }, el('strong', { text: 'Extra-Fakten' }), el('ul', {}, ...q.neu.map(n => el('li', {}, mdZeile(n))))));
     }
     for (const h of q.hinweis || []) teile.push(el('p', { class: 'hinweis' }, mdZeile(h)));
+    // Was vom Bruchstück überliefert war, klein wie die übrigen Hinweise
+    if (q.eigen) teile.push(el('p', { class: 'hinweis' }, 'Bruchstück, ', mdZeile(q.eigen)));
     return teile;
   }
 

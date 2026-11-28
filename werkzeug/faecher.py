@@ -3,7 +3,8 @@
 Rein: nichts. Raus: FAECHER (Name, Klausur, Plan, Lernskript, Probeklausuren je Fach) und Ordnerpfade.
 Optional je Fach: 'ordner' = Fachordner im Aufbau des Skills altfragen (src/index.json, out/NN.txt,
 ergaenzt/NN.txt), sonst gilt QUELLE mit Unterordnern je Fach. 'durchgang' = Zieldatum des ersten Durchgangs,
-sonst sieben Tage vor der Klausur.
+sonst sieben Tage vor der Klausur. 'kernfakten' = Markdown-Datei mit Kernfakten zu Themen ohne Altfrage
+(Aufbau in bauen.kernfakten_lesen), erscheint in der App am Ende der Themenliste.
 Aufruf: from faecher import FAECHER, REPO, BUILD, DRIVE_APP, QUELLE
 """
 import os
@@ -58,6 +59,7 @@ FAECHER = {
         'probeklausuren': [f'{_INNERE}/Innere Teil 1 — Probeklausur 1.md',
                            f'{_INNERE}/Innere Teil 1 — Probeklausur 2.md'],
         'minuten': 90,
+        'kernfakten': f'{_INNERE}/Innere Teil 1 — Kernfakten ohne Altfrage.md',
     },
     'gyn': {
         'name': 'Gyn Testat',

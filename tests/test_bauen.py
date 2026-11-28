@@ -211,5 +211,58 @@ class Erklaerungen(unittest.TestCase):
         self.assertEqual(len(fehler), 3)
 
 
+class EigeneFrage(unittest.TestCase):
+    """Eigene Frage aus einem Bruchstück: Feld eigen in den Daten, Kennzeichen am Fragekopf im Lernskript."""
+
+    @staticmethod
+    def daten_mit_eigen():
+        # Kopie der Vektordaten, Frage 1.Q02 als eigene Frage
+        d = json.loads(json.dumps(DATEN))
+        d['themen'][0]['fragen'][1]['eigen'] = 'überliefert: Stamm'
+        return d
+
+    def test_kennzeichen_passt(self):
+        md = MD.replace('**Frage 2** · 2× gefragt', '**Frage 2** · 2× gefragt · eigene Frage', 1)
+        self.assertNotEqual(md, MD)
+        self.assertEqual(bauen.lernskript_pruefen(self.daten_mit_eigen(), md), [])
+
+    def test_kennzeichen_fehlt_oder_zuviel(self):
+        # Daten mit eigen, Lernskript ohne Kennzeichen; und umgekehrt
+        self.assertEqual(len(bauen.lernskript_pruefen(self.daten_mit_eigen(), MD)), 1)
+        md = MD.replace('**Frage 1**', '**Frage 1** · eigene Frage', 1)
+        self.assertEqual(len(bauen.lernskript_pruefen(DATEN, md)), 1)
+
+
+class Kernfakten(unittest.TestCase):
+    """Kernfakten zu Themen ohne Altfrage: Gruppen und Themen in Dateireihenfolge, Formfehler werden gemeldet."""
+
+    def test_lesen(self):
+        text = '# Gastro\r\n## Appendizitis\r\n- **Leitsymptom:** Schmerz\r\n\r\n## GIST\n- **Marker:** KIT\n# Häm\n## TLS\n- a\n'
+        fehler = []
+        aus = bauen.kernfakten_lesen(text, fehler)
+        self.assertEqual(fehler, [])
+        self.assertEqual([(t['gruppe'], t['titel']) for t in aus],
+                         [('Gastro', 'Appendizitis'), ('Gastro', 'GIST'), ('Häm', 'TLS')])
+        self.assertEqual(aus[0]['kern'], '- **Leitsymptom:** Schmerz')
+
+    def test_byte_order_mark(self):
+        fehler = []
+        aus = bauen.kernfakten_lesen(chr(0xFEFF) + '# G\n## A\n- x\n', fehler)
+        self.assertEqual((fehler, [t['gruppe'] for t in aus]), ([], ['G']))
+
+    def test_formfehler(self):
+        faelle = {
+            'Thema vor Gruppe': '## A\n- x\n',
+            'Text außerhalb': 'Vorwort\n# G\n## A\n- x\n',
+            'ohne Text': '# G\n## A\n\n## B\n- x\n',
+            'doppelt': '# G\n## A\n- x\n## A\n- y\n',
+        }
+        for name, text in faelle.items():
+            with self.subTest(name):
+                fehler = []
+                bauen.kernfakten_lesen(text, fehler)
+                self.assertTrue(fehler)
+
+
 if __name__ == '__main__':
     unittest.main()
