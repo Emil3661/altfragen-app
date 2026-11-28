@@ -16,20 +16,24 @@ BUILD = f'{REPO}/build'
 QUELLE = 'C:/Users/joong/altfragen_work'
 DRIVE_APP = 'G:/Meine Ablage/01 Studium/Organisation/Altfragen-App'
 
-_MIBI = 'G:/Meine Ablage/01 Studium/Fächer/Mikrobiologie/Teil 1 Klausur 2027'
-_INNERE = 'G:/Meine Ablage/01 Studium/Fächer/Innere/Teil 1 Klausur 2027'
-_GYN = 'G:/Meine Ablage/01 Studium/Fächer/Frauenheilkunde'
-_UMWELT = 'G:/Meine Ablage/01 Studium/Fächer/Umweltmedizin'
-_HUMGEN = 'G:/Meine Ablage/01 Studium/Fächer/Humangenetik'
-_NEURO = 'G:/Meine Ablage/01 Studium/Fächer/Neurologie'
-_PAED = 'G:/Meine Ablage/01 Studium/Fächer/Kinderheilkunde'
-_DERMA = 'G:/Meine Ablage/01 Studium/Fächer/Dermatologie'
-_ANAE = 'G:/Meine Ablage/01 Studium/Fächer/Anästhesie'
-_CHIR = 'G:/Meine Ablage/01 Studium/Fächer/Chirurgie'
-_ALLG = 'G:/Meine Ablage/01 Studium/Fächer/Allgemeinmedizin'
-_FRAUEN = 'G:/Meine Ablage/01 Studium/Fächer/Frauenheilkunde'
-_GOEK = 'G:/Meine Ablage/01 Studium/Fächer/Gesundheitsökonomie'
-_PSYCH = 'G:/Meine Ablage/01 Studium/Fächer/Psychiatrie'
+# Lernskript und Probeklausuren je Fach, wie sie in der App stehen: lokal in app_quellen/<fach>, kein Skript
+# setzt diesen Ordner neu. bauen.py prüft gegen das Lernskript und liest die Probeklausuren von dort.
+# Neue Fassung: im Fachordner setzen (render.py, probeklausur.py), dann hierher kopieren
+_R = 'C:/Users/joong/altfragen_work/app_quellen'
+_MIBI = f'{_R}/mibi'
+_INNERE = f'{_R}/innere'
+_GYN = f'{_R}/gyn'
+_UMWELT = f'{_R}/umwelt'
+_HUMGEN = f'{_R}/humgen'
+_NEURO = f'{_R}/neuro'
+_PAED = f'{_R}/paed'
+_DERMA = f'{_R}/dermato'
+_ANAE = f'{_R}/anae'
+_CHIR = f'{_R}/chir'
+_ALLG = f'{_R}/allg'
+_FRAUEN = f'{_R}/frauen'
+_GOEK = f'{_R}/goek'
+_PSYCH = f'{_R}/psych'
 
 FAECHER = {
     'mibi': {

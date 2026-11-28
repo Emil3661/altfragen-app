@@ -123,6 +123,22 @@ def ids_pruefen(alt: dict, neu: dict) -> list[str]:
     return sorted(i for i in alte.keys() & neue.keys() if kennung(alte[i]) != kennung(neue[i]))
 
 
+def lernstand_zu(fach: str, ids: list[str]) -> list[str]:
+    """Die IDs aus ids, zu denen der Fortschritt auf Drive einen nicht gelöschten Versuch oder einen Stern hat."""
+    if not ids:
+        return []
+    fo = einzeln(finden("fortschritt", fach), f"Fortschritt {fach}")
+    if not fo:
+        return []
+    roh = anfrage("GET", f"{API}/files/{fo['id']}?alt=media")
+    f = roh if isinstance(roh, dict) else (json.loads(roh) if roh.strip() else {})
+    versuche = f.get("versuche") or {}
+    sterne = f.get("sterne") or {}
+    return [i for i in ids
+            if any(not v.get("geloescht") for v in versuche.get(i, []))
+            or (sterne.get(i) or {}).get("wert") is True]
+
+
 def fragen_veroeffentlichen(faecher: list[str], erzwingen: bool = False) -> None:
     """Fragen hochladen, leeren Fortschritt nur anlegen, wenn es noch keinen gibt, dann die Konfiguration.
     Hat eine bestehende Frage-ID neuen Inhalt, bricht es ab, außer mit --erzwingen."""
@@ -144,6 +160,12 @@ def fragen_veroeffentlichen(faecher: list[str], erzwingen: bool = False) -> None
             if anders and not erzwingen:
                 raise Fehler(f"{fach}: {len(anders)} Frage-IDs mit anderem Inhalt, der Lernstand würde verrutschen: "
                              + ", ".join(anders[:20]) + (" …" if len(anders) > 20 else ""))
+            # Auch mit --erzwingen nur Fragen, zu denen Emil noch nichts hat: Versuche und Stern hängen an der ID
+            # und an den alten Optionstexten. Vorher jedes Gerät mit der App abgleichen
+            belegt = lernstand_zu(fach, anders)
+            if belegt:
+                raise Fehler(f"{fach}: geänderte Fragen mit Lernstand (Versuch oder Stern), nicht hochgeladen: "
+                             + ", ".join(belegt))
         if da and da.get("md5Checksum") == hashlib.md5(inhalt).hexdigest():
             print(f"{fach}: Fragen unverändert")
         elif da:
@@ -162,16 +184,18 @@ def fragen_veroeffentlichen(faecher: list[str], erzwingen: bool = False) -> None
 
 
 def konfig_schreiben(ordner: str) -> None:
-    """altfragen-app.json: welche Fächer es gibt und welche Datei-IDs dazugehören."""
+    """altfragen-app.json: welche Fächer es gibt und welche Datei-IDs dazugehören.
+
+    Lernskripte in Google Docs gleicht die App nicht mehr ab, gelernt wird nur in der App: "lernskript" ist immer
+    null. Die App überspringt dann den Abgleich mit der .md, der Lernstand bleibt im Fortschritt."""
     eintraege = []
     for fach, name in FAECHER.items():
         fr = einzeln(finden("fragen", fach), f"Fragen {fach}")
         if not fr:
             continue
         fo = einzeln(finden("fortschritt", fach), f"Fortschritt {fach}")
-        ls = einzeln(finden("lernskript", fach), f"Lernskript {fach}")
         eintraege.append({"id": fach, "name": name, "fragen": fr["id"], "fortschritt": fo["id"] if fo else None,
-                          "lernskript": ls["id"] if ls else None})
+                          "lernskript": None})
     hunt = hunt_datei(ordner)
     inhalt = json.dumps({"format": 1, "faecher": eintraege, "hunt": hunt["id"]}, ensure_ascii=False,
                         indent=1).encode("utf-8")
@@ -180,8 +204,7 @@ def konfig_schreiben(ordner: str) -> None:
         ersetzen(da["id"], inhalt, "application/json")
     else:
         anlegen("altfragen-app.json", inhalt, "application/json", [ordner], {"altfragenApp": "config"})
-    for e in eintraege:
-        print(f"Konfiguration {e['id']}: Lernskript {'verbunden' if e['lernskript'] else 'fehlt'}")
+    print(f"Konfiguration: {len(eintraege)} Fächer, Hunt {hunt['id']}, ohne Lernskript-Abgleich")
 
 
 def hunt_datei(ordner: str) -> dict:

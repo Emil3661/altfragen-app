@@ -19,4 +19,8 @@ Anmeldung mit Google, Berechtigung `drive.file`: Die App sieht nur Dateien, die 
 
 ## Abgleich mit dem Lernskript
 
-Das Lernskript (.md) wird in Google Docs angehakt. Die App liest die Haken beim Abgleich und schreibt eigene Antworten zurück, nur das Zeichen im Kästchen. Regeln in `FORMAT.md`, Abschnitt „Abgleich“.
+Abgeschaltet: Gelernt wird nur in der App. Die Konfiguration trägt für jedes Fach `"lernskript": null`, die App überspringt dann den Abgleich mit der .md. Der Code dafür bleibt (Regeln in `FORMAT.md`, Abschnitt „Abgleich“), ebenso `werkzeug/lernskript_ersetzen.py`, beide werden nicht mehr benutzt.
+
+## Inhalt ändern
+
+Lernskript und Probeklausuren je Fach liegen lokal in `altfragen_work/app_quellen/<fach>` (Pfade in `werkzeug/faecher.py`). Ablauf: im Fachordner neu setzen (`render.py`, bei geänderten Probeklausur-Fragen `probeklausur.py`), die Dateien nach `app_quellen/<fach>` kopieren, `python werkzeug/bauen.py <fach>`, dann `python werkzeug/veroeffentlichen.py fragen <fach>`. Hat eine Frage-ID neuen Inhalt, braucht es `--erzwingen`; das geht nur, solange es zu ihr weder Versuch noch Stern gibt.
