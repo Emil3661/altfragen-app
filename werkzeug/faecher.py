@@ -13,13 +13,17 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace('\\',
 BUILD = f'{REPO}/build'
 
 # Quellordner der Altfragen (wird nur gelesen) und der App-Ordner auf Drive
-QUELLE = 'C:/Users/joong/altfragen_work'
+# Standard sind die Arbeitsordner auf diesem Rechner. Für einen Wiederaufbau aus der Sicherung (anderer Rechner,
+# Testordner) lassen sie sich über die Umgebungsvariablen ALTFRAGEN_WORK und ALTFRAGEN_FACHORDNER umlenken
+QUELLE = os.environ.get('ALTFRAGEN_WORK', 'C:/Users/joong/altfragen_work').replace('\\', '/')
+# Fachordner des Skills altfragen, je Fach ein Unterordner (Einträge 'ordner' unten)
+FACHORDNER = os.environ.get('ALTFRAGEN_FACHORDNER', 'C:/Users/joong/altfragen').replace('\\', '/')
 DRIVE_APP = 'G:/Meine Ablage/01 Studium/Organisation/Altfragen-App'
 
 # Lernskript und Probeklausuren je Fach, wie sie in der App stehen: lokal in app_quellen/<fach>, kein Skript
 # setzt diesen Ordner neu. bauen.py prüft gegen das Lernskript und liest die Probeklausuren von dort.
 # Neue Fassung: im Fachordner setzen (render.py, probeklausur.py), dann hierher kopieren
-_R = 'C:/Users/joong/altfragen_work/app_quellen'
+_R = f'{QUELLE}/app_quellen'
 _MIBI = f'{_R}/mibi'
 _INNERE = f'{_R}/innere'
 _GYN = f'{_R}/gyn'
@@ -63,7 +67,7 @@ FAECHER = {
         'lernskript': f'{_GYN}/Gyn Testat — Lernskript.md',
         'probeklausuren': [],
         'minuten': None,
-        'ordner': 'C:/Users/joong/altfragen/gyn',
+        'ordner': f'{FACHORDNER}/gyn',
         'durchgang': '2027-01-07',
     },
     'umwelt': {
@@ -74,7 +78,7 @@ FAECHER = {
         'lernskript': f'{_UMWELT}/Umweltmedizin — Lernskript.md',
         'probeklausuren': [f'{_UMWELT}/Umweltmedizin — Probeklausur 1.md', f'{_UMWELT}/Umweltmedizin — Probeklausur 2.md'],
         'minuten': 60,
-        'ordner': 'C:/Users/joong/altfragen/umwelt',
+        'ordner': f'{FACHORDNER}/umwelt',
         'durchgang': '2027-01-23',
     },
     'humgen': {
@@ -85,7 +89,7 @@ FAECHER = {
         'lernskript': f'{_HUMGEN}/Humangenetik — Lernskript.md',
         'probeklausuren': [f'{_HUMGEN}/Humangenetik — Probeklausur 1.md', f'{_HUMGEN}/Humangenetik — Probeklausur 2.md'],
         'minuten': 60,
-        'ordner': 'C:/Users/joong/altfragen/humgen',
+        'ordner': f'{FACHORDNER}/humgen',
         'durchgang': '2027-01-21',
     },
     'neuro': {
@@ -96,7 +100,7 @@ FAECHER = {
         'lernskript': f'{_NEURO}/Neurologie — Lernskript.md',
         'probeklausuren': [f'{_NEURO}/Neurologie — Probeklausur 1.md', f'{_NEURO}/Neurologie — Probeklausur 2.md'],
         'minuten': 60,
-        'ordner': 'C:/Users/joong/altfragen/neuro',
+        'ordner': f'{FACHORDNER}/neuro',
         'durchgang': '2027-06-12',
     },
     'paed': {
@@ -108,7 +112,7 @@ FAECHER = {
         'probeklausuren': [f'{_PAED}/Kinderheilkunde — Probeklausur 1.md',
                            f'{_PAED}/Kinderheilkunde — Probeklausur 2.md'],
         'minuten': 60,
-        'ordner': 'C:/Users/joong/altfragen/paed',
+        'ordner': f'{FACHORDNER}/paed',
         'durchgang': '2027-06-12',
     },
     'dermato': {
@@ -119,7 +123,7 @@ FAECHER = {
         'lernskript': f'{_DERMA}/Dermatologie — Lernskript.md',
         'probeklausuren': [f'{_DERMA}/Dermatologie — Probeklausur 1.md', f'{_DERMA}/Dermatologie — Probeklausur 2.md'],
         'minuten': 60,
-        'ordner': 'C:/Users/joong/altfragen/derma',
+        'ordner': f'{FACHORDNER}/derma',
         'durchgang': '2027-07-03',
     },
     'anae': {
@@ -131,7 +135,7 @@ FAECHER = {
         'probeklausuren': [f'{_ANAE}/Anästhesiologie — Probeklausur 1.md',
                            f'{_ANAE}/Anästhesiologie — Probeklausur 2.md'],
         'minuten': 90,
-        'ordner': 'C:/Users/joong/altfragen/anae',
+        'ordner': f'{FACHORDNER}/anae',
         'durchgang': '2027-06-26',
     },
     'chir': {
@@ -142,7 +146,7 @@ FAECHER = {
         'lernskript': f'{_CHIR}/Chirurgie — Lernskript.md',
         'probeklausuren': [f'{_CHIR}/Chirurgie — Probeklausur 1.md', f'{_CHIR}/Chirurgie — Probeklausur 2.md'],
         'minuten': 90,
-        'ordner': 'C:/Users/joong/altfragen/chir',
+        'ordner': f'{FACHORDNER}/chir',
         'durchgang': '2027-06-12',
     },
     'allg': {
@@ -154,7 +158,7 @@ FAECHER = {
         'probeklausuren': [f'{_ALLG}/Allgemeinmedizin — Probeklausur 1.md',
                            f'{_ALLG}/Allgemeinmedizin — Probeklausur 2.md'],
         'minuten': 60,
-        'ordner': 'C:/Users/joong/altfragen/allg',
+        'ordner': f'{FACHORDNER}/allg',
         'durchgang': '2027-06-19',
     },
     'frauen': {
@@ -166,7 +170,7 @@ FAECHER = {
         'probeklausuren': [f'{_FRAUEN}/Frauenheilkunde — Probeklausur 1.md',
                            f'{_FRAUEN}/Frauenheilkunde — Probeklausur 2.md'],
         'minuten': 75,
-        'ordner': 'C:/Users/joong/altfragen/frauen',
+        'ordner': f'{FACHORDNER}/frauen',
         'durchgang': '2027-06-19',
     },
     'goek': {
@@ -178,7 +182,7 @@ FAECHER = {
         'probeklausuren': [f'{_GOEK}/Gesundheitsökonomie — Probeklausur 1.md',
                            f'{_GOEK}/Gesundheitsökonomie — Probeklausur 2.md'],
         'minuten': 90,
-        'ordner': 'C:/Users/joong/altfragen/gesoek',
+        'ordner': f'{FACHORDNER}/gesoek',
         'durchgang': '2027-06-26',
     },
     'psych': {
@@ -190,7 +194,7 @@ FAECHER = {
         'probeklausuren': [f'{_PSYCH}/Psychiatrie — Probeklausur 1.md',
                            f'{_PSYCH}/Psychiatrie — Probeklausur 2.md'],
         'minuten': 60,
-        'ordner': 'C:/Users/joong/altfragen/psych',
+        'ordner': f'{FACHORDNER}/psych',
         'durchgang': '2027-07-03',
     },
 }
