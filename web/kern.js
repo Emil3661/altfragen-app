@@ -593,12 +593,72 @@ const Kern = (() => {
     return gruppen;
   }
 
+  // ---------- Hunt: Lernplan über alle Fächer ----------
+  // Wochenmarken aus plan.json mit dem Lernstand der App. Rein: plan ({wochen: [{fach, bis, themen: [Rang], extra}],
+  // hinweise: {fach: Text}}), stand ({fach: {daten, fortschritt}}), heute. Raus: je Fach in Reihenfolge des Plans
+  // {fach, name, klausur, hinweis, wochen: [{bis, ueberfaellig, erledigt, themen, extra}]}. Ein Thema ist durch,
+  // wenn jede Frage einmal beantwortet ist. Vergangene Wochen bleiben nur, solange ein Thema offen ist.
+  // Fächer und Ränge, die die App nicht kennt, fallen weg.
+  function huntWochen(plan, stand, heute) {
+    const aus = [];
+    for (const w of (plan && plan.wochen) || []) {
+      const s = stand[w.fach];
+      if (!s) continue;
+      const ix = new Map(s.daten.themen.map(t => [t.rang, t]));
+      const themen = (w.themen || []).filter(r => ix.has(r)).map(r => {
+        const st = themaStand(ix.get(r), s.fortschritt);
+        return { rang: r, titel: ix.get(r).titel, beantwortet: st.beantwortet, gesamt: st.gesamt, fertig: st.fertig };
+      });
+      const erledigt = themen.length > 0 && themen.every(t => t.fertig);
+      const ueberfaellig = w.bis < heute;
+      if (ueberfaellig && erledigt) continue;
+      let g = aus.find(x => x.fach === w.fach);
+      if (!g) {
+        g = { fach: w.fach, name: s.daten.name, klausur: s.daten.klausur, hinweis: ((plan.hinweise || {})[w.fach]) || null, wochen: [] };
+        aus.push(g);
+      }
+      g.wochen.push({ bis: w.bis, ueberfaellig, erledigt, themen, extra: w.extra || [] });
+    }
+    for (const g of aus) g.wochen.sort((a, b) => a.bis.localeCompare(b.bis));
+    return aus;
+  }
+
+  // Lernwünsche aus der App: {format, wuensche: {id: {text, zeit, geloescht}}}. Zusammenführen je ID: Ein gelöschter
+  // Eintrag gewinnt immer (ein Wunsch wird weder bearbeitet noch wiederhergestellt, so zählt keine Geräteuhr),
+  // sonst der mit späterer zeit. Schlüssel sortiert, damit gleiche Stände gleich aussehen.
+  function leererHunt() { return { format: 1, wuensche: {} }; }
+  function wuenscheZusammenfuehren(a, b) {
+    const wa = (a && a.wuensche) || {};
+    const wb = (b && b.wuensche) || {};
+    const aus = leererHunt();
+    for (const id of [...new Set([...Object.keys(wa), ...Object.keys(wb)])].sort()) {
+      const x = wa[id];
+      const y = wb[id];
+      if (!x || !y) { aus.wuensche[id] = { ...(x || y) }; continue; }
+      const dx = Date.parse(x.zeit) || 0;
+      const dy = Date.parse(y.zeit) || 0;
+      // Rangfolge: gelöscht vor nicht gelöscht, dann spätere zeit; bei Gleichstand der Eintrag mit kleinerem JSON,
+      // damit beide Richtungen dasselbe ergeben
+      const rang = (w, d) => [w.geloescht ? 1 : 0, d];
+      const [rx, ry] = [rang(x, dx), rang(y, dy)];
+      const yGewinnt = ry[0] !== rx[0] ? ry[0] > rx[0] : ry[1] !== rx[1] ? ry[1] > rx[1] : JSON.stringify(y) < JSON.stringify(x);
+      aus.wuensche[id] = { ...(yGewinnt ? y : x) };
+    }
+    return aus;
+  }
+  // Nicht gelöschte Wünsche, älteste zuerst: [{id, text, zeit}]
+  function wuenscheListe(h) {
+    return Object.entries((h && h.wuensche) || {}).filter(([, w]) => !w.geloescht && w.text)
+      .map(([id, w]) => ({ id, text: w.text, zeit: w.zeit })).sort((a, b) => String(a.zeit).localeCompare(String(b.zeit)));
+  }
+
   return {
     LEER, normal, schluessel, zustandAus, erschliessen, lernskriptLesen, lernskriptSchreiben, ergebnis, ergebnisse,
     beantwortet, falschZahl, tagVon, plusTage, tageZwischen, gueltige, letzterVersuch, leererFortschritt,
     vervollstaendigen, zusammenfuehren, abgleichen, sollZustand, versuchBuchen, versuchAendern, versuchZuruecknehmen,
     schrittSetzen, schrittWert, sternAn, sternSetzen, planListe, themaStand, naechstesThema, tempo, mischen,
-    falschSammlung, markiertSammlung, rankingZeilen, semesterVon, faecherGruppen,
+    falschSammlung, markiertSammlung, rankingZeilen, semesterVon, faecherGruppen, huntWochen, leererHunt,
+    wuenscheZusammenfuehren, wuenscheListe,
   };
 })();
 if (typeof module !== 'undefined') module.exports = Kern;

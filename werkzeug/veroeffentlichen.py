@@ -172,7 +172,9 @@ def konfig_schreiben(ordner: str) -> None:
         ls = einzeln(finden("lernskript", fach), f"Lernskript {fach}")
         eintraege.append({"id": fach, "name": name, "fragen": fr["id"], "fortschritt": fo["id"] if fo else None,
                           "lernskript": ls["id"] if ls else None})
-    inhalt = json.dumps({"format": 1, "faecher": eintraege}, ensure_ascii=False, indent=1).encode("utf-8")
+    hunt = hunt_datei(ordner)
+    inhalt = json.dumps({"format": 1, "faecher": eintraege, "hunt": hunt["id"]}, ensure_ascii=False,
+                        indent=1).encode("utf-8")
     da = einzeln(finden("config"), "Konfiguration")
     if da:
         ersetzen(da["id"], inhalt, "application/json")
@@ -180,6 +182,31 @@ def konfig_schreiben(ordner: str) -> None:
         anlegen("altfragen-app.json", inhalt, "application/json", [ordner], {"altfragenApp": "config"})
     for e in eintraege:
         print(f"Konfiguration {e['id']}: Lernskript {'verbunden' if e['lernskript'] else 'fehlt'}")
+
+
+def hunt_datei(ordner: str) -> dict:
+    """hunt.json mit den Lernwünschen aus der App finden, beim ersten Mal leer anlegen. Raus: Datei mit id."""
+    da = einzeln(finden("hunt"), "Hunt")
+    if da:
+        return da
+    leer = json.dumps({"format": 1, "wuensche": {}}).encode("utf-8")
+    print("Hunt: Datei für Lernwünsche angelegt")
+    return anlegen("hunt.json", leer, "application/json", [ordner], {"altfragenApp": "hunt"})
+
+
+def hunt_zeigen() -> None:
+    """Lernwünsche, die Emil in der App notiert hat, älteste zuerst; entfernte fehlen."""
+    da = einzeln(finden("hunt"), "Hunt")
+    if not da:
+        raise Fehler("hunt.json fehlt, erst 'veroeffentlichen.py hunt --anlegen'")
+    roh = anfrage("GET", f"{API}/files/{da['id']}?alt=media")
+    # Drive liefert JSON schon als dict; eine leere Datei kommt als Bytes
+    stand = roh if isinstance(roh, dict) else (json.loads(roh) if roh.strip() else {})
+    offen = [w for w in (stand.get("wuensche") or {}).values() if not w.get("geloescht") and w.get("text")]
+    for w in sorted(offen, key=lambda w: w.get("zeit") or ""):
+        print(f"{(w.get('zeit') or '')[:16]}  {w['text']}")
+    if not offen:
+        print("keine Lernwünsche")
 
 
 def lernskript_anlegen(fach: str, pfad: str, ordner_id: str) -> None:
@@ -196,7 +223,7 @@ def lernskript_anlegen(fach: str, pfad: str, ordner_id: str) -> None:
 
 
 def liste() -> None:
-    for rolle in ("ordner", "config", "fragen", "fortschritt", "lernskript"):
+    for rolle in ("ordner", "config", "hunt", "fragen", "fortschritt", "lernskript"):
         for d in finden(rolle):
             fach = (d.get("appProperties") or {}).get("fach", "")
             print(f"{rolle:12} {fach:7} {d['id']}  {d['modifiedTime']}  {d['name']}")
@@ -216,6 +243,11 @@ def main() -> None:
             lernskript_anlegen(sys.argv[2], sys.argv[3], sys.argv[4])
         elif befehl == ["liste"]:
             liste()
+        elif befehl == ["hunt"]:
+            # --anlegen: hunt.json anlegen, falls sie fehlt, und in die Konfiguration eintragen
+            if "--anlegen" in sys.argv:
+                konfig_schreiben(app_ordner())
+            hunt_zeigen()
         else:
             print(__doc__)
             sys.exit(1)

@@ -12,6 +12,7 @@ Alle im Ordner `Altfragen-App`, angelegt vom Werkzeug `veroeffentlichen.py` übe
 | `fragen-<fach>.json` | `fragen` | Werkzeug |
 | `fortschritt-<fach>.json` | `fortschritt` | App, Werkzeug legt leer an |
 | Lernskript `.md` | `lernskript` | App und Google Docs |
+| `hunt.json` | `hunt` | App, Werkzeug legt leer an |
 
 ### altfragen-app.json
 
@@ -20,9 +21,15 @@ Alle im Ordner `Altfragen-App`, angelegt vom Werkzeug `veroeffentlichen.py` übe
   "format": 1,
   "faecher": [
     {"id": "mibi", "name": "MiBi Teil 1", "fragen": "<fileId>", "fortschritt": "<fileId>", "lernskript": "<fileId>|null"}
-  ]
+  ],
+  "hunt": "<fileId>"
 }
 ```
+
+### Hunt: plan.json und hunt.json
+
+- `web/plan.json` liegt im Repo, kommt mit jeder Veröffentlichung und wird nur gelesen: `wochen` (`fach`, `bis` JJJJ-MM-TT, `themen` = Ränge, `extra`), `hinweise` je Fach, `nachholen`, `nachholenHinweis`, `bisFebruar` (`wann`, `was`), `bisM2`, `wuensche`, `routine`. Ein Thema gilt als durch, wenn jede Frage einmal beantwortet ist; vergangene Wochen ohne offenes Thema fallen weg
+- `hunt.json` auf Drive hält die Lernwünsche aus der App: `{"format": 1, "wuensche": {"<id>": {"text": "…", "zeit": "<ISO>", "geloescht": "<ISO>|fehlt"}}}`. Zusammenführen je ID: gelöscht gewinnt immer, sonst die spätere `zeit`. Ein Fehler beim Abgleich der Lernwünsche hält den Abgleich der Fächer nicht auf
 
 ### fragen-&lt;fach&gt;.json
 

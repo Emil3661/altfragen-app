@@ -133,7 +133,23 @@ const Drive = (() => {
 
   // Eine Anfrage an Drive. 401 = Schlüssel abgelaufen: verwerfen, damit die App neu fragt.
   // Gespeichert gelöscht wird er nur, wenn dort noch derselbe steht, nicht ein neuerer aus einem anderen Tab.
-  async function anfrage(url, optionen = {}) {
+  // Vorübergehende Fehler (Netz weg: fetch wirft TypeError „Failed to fetch“; Drive überlastet: 429, 5xx) still
+  // wiederholen, nach 1,5 und 4 Sekunden. wiederholen = false für Schreiben, das vorher den Stand der Datei
+  // geprüft hat (Lernskript): Eine späte Wiederholung könnte inzwischen in Docs gesetzte Haken überschreiben.
+  // Bleibt der Fehler, trägt er e.voruebergehend = true, damit der Abgleich ihn still später erneut versucht.
+  const PAUSEN = [1500, 4000];
+  async function anfrage(url, optionen = {}, wiederholen = true) {
+    for (let i = 0; ; i++) {
+      try {
+        return await einmal(url, optionen);
+      } catch (e) {
+        e.voruebergehend = e instanceof TypeError || e.code === 429 || (e.code >= 500 && e.code < 600);
+        if (!e.voruebergehend || !wiederholen || i >= PAUSEN.length) throw e;
+        await new Promise(weiter => setTimeout(weiter, PAUSEN[i]));
+      }
+    }
+  }
+  async function einmal(url, optionen) {
     if (!gueltig()) { const e = new Error('nicht angemeldet'); e.code = 401; throw e; }
     const benutzt = zugang.token;
     const antwort = await fetch(url, { ...optionen, headers: { ...(optionen.headers || {}), Authorization: 'Bearer ' + benutzt } });
@@ -147,30 +163,37 @@ const Drive = (() => {
       try { text = (await antwort.json()).error.message; } catch (e) { text = antwort.statusText; }
       const e = new Error(`Drive ${antwort.status}: ${text}`);
       e.code = antwort.status;
+      e.drive = true;
+      // Drive meldet zu viele Anfragen auch als 403 („Rate Limit Exceeded“): wie 429 behandeln
+      if (antwort.status === 403 && /rate limit/i.test(text)) e.code = 429;
       throw e;
     }
     return antwort;
+  }
+  // Antworttext lesen; bricht die Verbindung dabei ab, ist das ebenfalls ein vorübergehender Fehler
+  async function koerper(antwort, art) {
+    try { return await antwort[art](); } catch (e) { e.voruebergehend = true; throw e; }
   }
 
   // Dateien dieser Anwendung mit einer bestimmten Rolle (appProperties.altfragenApp) finden.
   async function suchen(rolle) {
     const q = `appProperties has { key='altfragenApp' and value='${rolle}' } and trashed = false`;
     const url = `${API}/files?spaces=drive&pageSize=50&fields=files(id,name,modifiedTime)&q=${encodeURIComponent(q)}`;
-    return (await (await anfrage(url)).json()).files || [];
+    return (await koerper(await anfrage(url), 'json')).files || [];
   }
 
   async function metadaten(id) {
-    return (await anfrage(`${API}/files/${encodeURIComponent(id)}?fields=id,name,modifiedTime,md5Checksum,size`)).json();
+    return koerper(await anfrage(`${API}/files/${encodeURIComponent(id)}?fields=id,name,modifiedTime,md5Checksum,size`), 'json');
   }
 
   async function lesen(id) {
-    return (await anfrage(`${API}/files/${encodeURIComponent(id)}?alt=media`, { cache: 'no-store' })).text();
+    return koerper(await anfrage(`${API}/files/${encodeURIComponent(id)}?alt=media`, { cache: 'no-store' }), 'text');
   }
 
-  // Inhalt ersetzen, die Datei-ID bleibt. Raus: neue modifiedTime.
-  async function schreiben(id, text, mime) {
+  // Inhalt ersetzen, die Datei-ID bleibt. Raus: neue modifiedTime. wiederholen wie bei anfrage()
+  async function schreiben(id, text, mime, wiederholen = true) {
     const url = `${UPLOAD}/files/${encodeURIComponent(id)}?uploadType=media&fields=id,modifiedTime`;
-    return (await anfrage(url, { method: 'PATCH', headers: { 'Content-Type': mime + '; charset=UTF-8' }, body: text })).json();
+    return koerper(await anfrage(url, { method: 'PATCH', headers: { 'Content-Type': mime + '; charset=UTF-8' }, body: text }, wiederholen), 'json');
   }
 
   return { vorbereiten, anmelden, kannStillErneuern, abmelden, beiAnmeldung, gueltig, suchen, metadaten, lesen, schreiben };

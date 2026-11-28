@@ -6,7 +6,7 @@
   const M = Markdown;
   const D = Drive;
   const BEREICH = 'https://www.googleapis.com/auth/drive.file';
-  const VERSION = '1.8';
+  const VERSION = '1.9';
 
   // ---------- Ablage im Browser (IndexedDB) ----------
   // Schlüssel-Wert-Speicher: konfig, fragen:<fach>, fortschritt:<fach>. Größer als localStorage erlaubt.
@@ -59,9 +59,12 @@
   // ---------- Zustand ----------
   let konfig = null;
   const faecher = {};
-  const sync = { laeuft: false, nochmal: false, zeit: null, fehler: '', hinweis: '', kurz: '', lesefehler: {}, offen: false };
+  const sync = { laeuft: false, nochmal: false, zeit: null, fehler: '', hinweis: '', kurz: '', lesefehler: {}, offen: false, fehlversuche: 0, dauerhaft: false, huntFehler: '' };
   let einstellungen = { rundeGroesse: 20 };
   let aktivFach = null;
+  // Hunt: Lernplan aus plan.json (nur lesen) und eigene Lernwünsche (im Gerät, abgeglichen mit Drive)
+  let plan = null;
+  let hunt = null;
   let runde = null;
   let abgleichUhr = null;
   const geraet = (() => {
@@ -164,6 +167,18 @@
     }
     aktivFach = localStorage.getItem('altfragen_fach');
     if (!faecher[aktivFach]) aktivFach = Object.keys(faecher)[0] || null;
+    hunt = (await Ablage.holen('hunt')) || K.leererHunt();
+    planLaden();
+  }
+  // Lernplan für Hunt: plan.json liegt neben der App und kommt mit jeder Veröffentlichung, offline aus dem
+  // Service Worker. Kommt er an, während Hunt offen ist, wird Hunt neu gezeichnet
+  async function planLaden() {
+    try {
+      const r = await fetch('plan.json', { cache: 'no-cache' });
+      if (r.ok) plan = await r.json();
+    } catch (e) { /* ohne Netz und ohne gespeicherte Fassung bleibt der Plan leer */ }
+    const s = stapel[stapel.length - 1];
+    if (s && s.name === 'hunt') zeichnen(true);
   }
   // Speichern mischt mit dem, was ein anderer Tab der App inzwischen gespeichert hat.
   // Danach noch einmal mit dem Speicher vereinigen, damit Antworten aus der Wartezeit bleiben.
@@ -185,34 +200,74 @@
   // dann beides hochladen. Antworten, die währenddessen dazukommen, werden am Ende erneut eingemischt.
   // Meldungen des laufenden Abgleichs sammeln sich in lauf und gehen erst am Ende in die Statuszeile,
   // damit eine bleibende Meldung währenddessen nicht verschwindet und wiederkommt
-  let lauf = { fehler: '', hinweis: '' };
+  let lauf = { fehler: '', hinweis: '', dauerhaft: false };
+  // Zeit der letzten neuen Antwort, damit ein erfolgreicher Abgleich nur das als hochgeladen zählt, was vor ihm da war
+  let letzteAenderung = '';
+  // Fehler eines Abgleichs merken. Vorübergehende (Netz, Überlastung) bleiben still; dauerhafte (Datei fehlt,
+  // keine Berechtigung, unlesbarer Inhalt) zeigt die Statuszeile klein und auf Deutsch
+  const still = e => e.voruebergehend || e.code === 401;
+  // Kurzer deutscher Text zu einem dauerhaften Fehler; e.drive = Antwort von Drive mit Statuscode
+  function fehlerText(e) {
+    if (e.drive) return `Drive meldet Fehler ${e.code}`;
+    if (e.name === 'QuotaExceededError') return 'Speicher des Geräts voll';
+    if (e instanceof SyntaxError) return 'Datei auf Drive nicht lesbar';
+    return e.message;
+  }
+  function fehlerMerken(e, vorsatz = '') {
+    if (still(e)) { if (!lauf.fehler) lauf.fehler = 'Drive nicht erreichbar'; return; }
+    lauf.fehler = vorsatz + fehlerText(e);
+    lauf.dauerhaft = true;
+  }
   async function abgleich() {
     if (sync.laeuft) { sync.nochmal = true; return; }
     if (!D.gueltig()) { statusZeichnen(); return; }
     sync.laeuft = true;
-    lauf = { fehler: '', hinweis: '' };
+    lauf = { fehler: '', hinweis: '', dauerhaft: false };
+    const laufStart = jetzt();
     let neueDaten = false;
     try {
       const cfg = await D.suchen('config');
       if (!cfg.length) throw new Error('Keine App-Daten auf Drive gefunden');
       konfig = JSON.parse(await D.lesen(cfg[0].id));
       await Ablage.setzen('konfig', konfig);
+      // Lernwünsche getrennt vom Lernstand: Ein Fehler hier hält den Abgleich der Fächer nicht auf und zeigt
+      // sich nur in Hunt; die Wünsche bleiben im Gerät und gehen beim nächsten Abgleich mit
+      if (konfig.hunt) {
+        try { await huntAbgleichen(konfig.hunt); sync.huntFehler = ''; } catch (e) { sync.huntFehler = still(e) ? '' : fehlerText(e); }
+      }
       for (const fk of konfig.faecher) {
         try {
           neueDaten = (await fachAbgleichen(fk)) || neueDaten;
         } catch (e) {
-          lauf.fehler = `${fk.name}: ${e.message}`;
+          fehlerMerken(e, `${fk.name}: `);
           if (e.code === 401) break;
         }
       }
       if (!faecher[aktivFach]) aktivFach = Object.keys(faecher)[0] || null;
-      if (!lauf.fehler) { sync.zeit = jetzt(); sync.offen = false; }
+      if (!lauf.fehler) {
+        sync.zeit = jetzt();
+        // Kam während des Laufs eine Antwort dazu, ist sie vielleicht noch nicht auf Drive: Merker auf ihre Zeit
+        const spaeter = letzteAenderung && letzteAenderung >= laufStart;
+        sync.offen = !!spaeter;
+        offenSeit(null);
+        if (spaeter) offenSeit(letzteAenderung);
+      }
     } catch (e) {
-      lauf.fehler = e.message;
+      fehlerMerken(e);
     } finally {
       sync.fehler = lauf.fehler;
+      sync.dauerhaft = lauf.dauerhaft;
       sync.hinweis = lauf.hinweis;
       sync.laeuft = false;
+      // Vorübergehender Fehlschlag: still später noch einmal, nach 30 s, dann doppelt so lange, höchstens alle
+      // zehn Minuten. Der Lernstand liegt derweil im Gerät; die Statuszeile meldet sich erst, wenn Antworten lange
+      // liegen. Nicht bei dauerhaften Fehlern (die zeigt die Statuszeile, neu versucht wird bei der nächsten Antwort,
+      // beim Öffnen der App oder mit „Erneut“) und nicht ohne Anmeldung (401, dann zeigt sie „Verbinden“)
+      if (sync.fehler && !sync.dauerhaft && D.gueltig()) {
+        sync.fehlversuche += 1;
+        clearTimeout(abgleichUhr);
+        abgleichUhr = setTimeout(abgleich, Math.min(600000, 30000 * 2 ** (sync.fehlversuche - 1)));
+      } else if (!sync.fehler) sync.fehlversuche = 0;
       const s = stapel[stapel.length - 1];
       // Nur Übersichten neu zeichnen, an der Stelle, an der man steht; in Thema und Frage nur die Statuszeile
       if (neueDaten && (!s || ['start', 'themen'].includes(s.name))) zeichnen(true);
@@ -220,6 +275,44 @@
       if (sync.nochmal) { sync.nochmal = false; setTimeout(abgleich, 300); }
     }
   }
+  // Lernwünsche mit Drive: holen, mit dem Gerät vereinigen (in einer Transaktion), hochladen, wenn das Gerät
+  // etwas hatte, was Drive fehlt. Eine leere Datei zählt als leerer Stand, Wünsche können dabei nicht verloren gehen
+  async function huntAbgleichen(id) {
+    const text = await D.lesen(id);
+    const fern = K.wuenscheZusammenfuehren(text.trim() ? JSON.parse(text) : null, null);
+    const gemischt = await Ablage.aendern('hunt', alt => K.wuenscheZusammenfuehren(alt, fern));
+    hunt = gemischt;
+    if (JSON.stringify(gemischt) !== JSON.stringify(fern)) await D.schreiben(id, JSON.stringify(gemischt), 'application/json');
+  }
+  // Lernwunsch notieren oder entfernen; beides landet sofort im Gerät und geht mit dem nächsten Abgleich nach Drive.
+  // Entfernen schreibt einen Grabstein (geloescht), damit ein anderes Gerät den Wunsch nicht zurückholt
+  async function wunschAendern(id, eintrag) {
+    hunt = await Ablage.aendern('hunt', alt => K.wuenscheZusammenfuehren(alt, { wuensche: { [id]: eintrag } }));
+    abgleichPlanen();
+    zeige('hunt', {}, true, true);
+  }
+  function wunschNotieren(text) {
+    const t = String(text || '').trim();
+    if (t) wunschAendern(`${geraet}-${Date.now().toString(36)}`, { text: t, zeit: jetzt() });
+  }
+  function wunschLoeschen(w) {
+    const z = jetzt();
+    wunschAendern(w.id, { text: w.text, zeit: z, geloescht: z });
+  }
+
+  // Seit wann Antworten auf Drive fehlen, im Gerät gemerkt, damit es einen Neustart der App übersteht.
+  // offenSeit() liest, offenSeit(zeit) setzt nur, wenn noch nichts gemerkt ist, offenSeit(null) löscht
+  const OFFEN_MERKER = 'altfragen_offen_seit';
+  function offenSeit(zeit) {
+    try {
+      if (zeit === undefined) return localStorage.getItem(OFFEN_MERKER);
+      if (zeit === null) localStorage.removeItem(OFFEN_MERKER);
+      else if (!localStorage.getItem(OFFEN_MERKER)) localStorage.setItem(OFFEN_MERKER, zeit);
+    } catch (e) { /* ohne Speicher keine Warnung */ }
+    return null;
+  }
+  // Wieder Netz: sofort abgleichen statt auf den nächsten geplanten Versuch zu warten
+  window.addEventListener('online', () => { if (D.gueltig() && !sync.laeuft) abgleich(); });
 
   // Reihenfolge wie in FORMAT.md, Abschnitt Schutz: erst der Fortschritt, dann die .md, dann wieder der Fortschritt.
   async function fachAbgleichen(fk) {
@@ -259,10 +352,10 @@
           const kurz = await D.metadaten(fk.lernskript);
           if (kurz.modifiedTime !== mm.modifiedTime) continue;
           try {
-            await D.schreiben(fk.lernskript, r.mdNeu, 'text/markdown');
+            await D.schreiben(fk.lernskript, r.mdNeu, 'text/markdown', false);
           } catch (e) {
             f.md = r.mdAlt;
-            lauf.fehler = `${fk.name}: Lernskript nicht geschrieben (${e.message})`;
+            fehlerMerken(e, `${fk.name}: Lernskript nicht geschrieben, `);
           }
         }
         await hochladen(fk, f);
@@ -283,6 +376,8 @@
   // Nach einer Antwort nicht sofort, sondern gebündelt abgleichen; beim Verlassen der App sofort.
   function abgleichPlanen() {
     sync.offen = true;
+    letzteAenderung = jetzt();
+    offenSeit(letzteAenderung);
     statusZeichnen();
     clearTimeout(abgleichUhr);
     abgleichUhr = setTimeout(abgleich, 20000);
@@ -328,12 +423,19 @@
   const verbindenKnopf = (text, klasse) => el('button', { class: klasse, onclick: verbinden, 'data-anmeldung': true, text });
 
   // Statuszeile unten. Ruhig: Ein laufender oder geplanter Abgleich ändert den Text nicht, er zeigt bis zum Ende
-  // den letzten Stand. Laut wird sie nur bei Fehler oder fehlender Verbindung.
-  // modus 'leise' (Fragen): nur Fehler, Hinweise und fehlende Verbindung, sonst leer.
+  // den letzten Stand. Vorübergehende Fehlschläge bleiben still und werden wiederholt; sichtbar werden sie erst,
+  // wenn Antworten seit über einem Tag nur im Gerät liegen. Dauerhafte Fehler (Datei fehlt, unlesbar) zeigt sie
+  // gleich, klein und auf Deutsch, weil sie sich nicht von selbst lösen. Sonst meldet sie nur fehlende Verbindung.
+  // modus 'leise' (Fragen): nur diese Meldungen und Hinweise, sonst leer.
+  const LANGE_MS = 24 * 3600 * 1000;
   function statusZeile(modus = '') {
     const z = el('div', { class: 'status', id: 'status', 'data-modus': modus || null });
+    const seit = offenSeit();
+    const lange = sync.fehler && seit && Date.now() - Date.parse(seit) > LANGE_MS;
+    const erneut = () => el('button', { class: 'verweis', onclick: abgleich, text: 'Erneut' });
     if (!D.gueltig() && !sync.laeuft) z.append(el('span', { text: sync.offen ? 'Neue Antworten liegen nur auf dem Gerät. ' : 'Nicht mit Drive verbunden. ' }), verbindenKnopf('Verbinden', 'verweis'));
-    else if (sync.fehler) z.append(el('span', { class: 'rot', text: sync.fehler + ' ' }), el('button', { class: 'verweis', onclick: abgleich, text: 'Erneut' }));
+    else if (sync.fehler && sync.dauerhaft) z.append(el('span', { text: `Abgleich gestört (${sync.fehler}). ` }), erneut());
+    else if (lange) z.append(el('span', { text: `Antworten seit ${datum(K.tagVon(Date.parse(seit)))} nur auf diesem Gerät, Drive nicht erreichbar. ` }), erneut());
     else if (modus !== 'leise') z.append(sync.zeit ? `Abgeglichen ${uhrzeit(sync.zeit)}` : 'Mit Drive verbunden');
     if (sync.hinweis) z.append(el('div', { class: 'rot', text: sync.hinweis }));
     if (sync.kurz) z.append(el('div', { class: 'rot', text: sync.kurz }));
@@ -374,11 +476,15 @@
     const h = heute();
     const tp = K.tempo(d, f, h);
     const weiter = K.naechstesThema(d, f);
-    // Kopf: Name des Fachs; bei mehreren Fächern antippbar, führt zur Fächerliste
-    const teile = [Object.keys(faecher).length > 1
+    // Kopf: Name des Fachs, bei mehreren Fächern antippbar (führt zur Fächerliste), rechts das Zahnrad der Einstellungen
+    const name = Object.keys(faecher).length > 1
       ? el('button', { class: 'fachwahl', onclick: () => zeige('faecher'), 'aria-label': `${d.name}, Fach wechseln` },
         el('span', { text: d.name }), el('span', { class: 'pfeil', text: '▾' }))
-      : el('h1', { text: d.name })];
+      : el('h1', { text: d.name });
+    // Daneben klein „Hunt“: Lernplan über alle Fächer
+    const teile = [el('div', { class: 'startkopf' }, name,
+      el('button', { class: 'hunt-knopf', onclick: () => zeige('hunt'), text: 'Hunt' }),
+      el('button', { class: 'zahnrad', onclick: () => zeige('einstellungen'), 'aria-label': 'Einstellungen', title: 'Einstellungen' }, zahnradBild()))];
     teile.push(el('p', { class: 'unter', text: `Klausur ${datum(d.klausur)} · noch ${tp.bisKlausur} Tage · ${d.klausurInfo}` }));
 
     // Sammlungen als Zahlen: ✗ je falsch, ☆ markiert, antippen startet eine Runde
@@ -403,13 +509,26 @@
     pk.append(el('p', { class: 'unter klein', text: tp.offen ? `Erster Durchgang bis ${datum(tp.ziel)}: ${tp.offen} Fragen offen, etwa ${tp.proTag} pro Tag` : `Erster Durchgang vollständig` }));
     teile.push(pk);
 
+    // Themen als großes Feld, darunter Probeklausur und Ranking nebeneinander
+    teile.push(knopf('Themen', () => zeige('themen'), 'gross'));
     teile.push(el('div', { class: 'raster' },
-      knopf('Themen', () => zeige('themen')),
-      knopf('Ranking', () => zeige('ranking')),
       knopf('Probeklausur', () => zeige('probe-wahl')),
-      knopf('Einstellungen', () => zeige('einstellungen'))));
+      knopf('Ranking', () => zeige('ranking'))));
     teile.push(statusZeile());
     return teile;
+  }
+  // Zahnrad als SVG (Form aus den Material Icons, Apache 2.0). createElementNS, weil SVG einen eigenen
+  // Namensraum braucht; die Farbe kommt über currentColor aus dem Stil des Knopfs
+  function zahnradBild() {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    const p = document.createElementNS(NS, 'path');
+    p.setAttribute('fill', 'currentColor');
+    p.setAttribute('d', 'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z');
+    svg.append(p);
+    return svg;
   }
 
   // ---------- Bildschirm: Fächer ----------
@@ -444,6 +563,70 @@
     }
     teile.push(statusZeile());
     return teile;
+  }
+
+  // ---------- Bildschirm: Hunt ----------
+  // Oben die Lernwünsche (eigene zum Entfernen, die aus plan.json fest), darunter je Klausurfach die Wochenmarken
+  // mit dem Lernstand der App, dann Nachholen, bis Februar, bis zum M2. Antippen eines Themas öffnet es im Fach
+  function bildHunt() {
+    const teile = [kopf('Hunt')];
+    if (plan && plan.routine) teile.push(el('p', { class: 'unter', text: plan.routine }));
+
+    const feld = el('input', { class: 'eingabe', type: 'text', placeholder: 'Lernwunsch notieren', enterkeyhint: 'done', 'aria-label': 'Lernwunsch' });
+    feld.addEventListener('keydown', e => { if (e.key === 'Enter') wunschNotieren(feld.value); });
+    const wuensche = el('section', { class: 'karte' }, el('h3', { text: 'Lernwünsche' }),
+      el('div', { class: 'wunsch-zeile' }, feld, el('button', { class: 'knopf plus', 'aria-label': 'Notieren', onclick: () => wunschNotieren(feld.value), text: '+' })));
+    const wl = el('ul', { class: 'hunt-liste' });
+    for (const w of (plan && plan.wuensche) || []) wl.append(el('li', { class: 'wunsch' }, eintrag(w)));
+    for (const w of K.wuenscheListe(hunt)) {
+      wl.append(el('li', { class: 'wunsch' }, el('span', { text: w.text }),
+        el('button', { class: 'weg', 'aria-label': `${w.text} entfernen`, onclick: () => wunschLoeschen(w), text: '×' })));
+    }
+    if (wl.childElementCount) wuensche.append(wl);
+    if (sync.huntFehler) wuensche.append(el('p', { class: 'unter klein', text: `Nicht mit Drive abgeglichen (${sync.huntFehler}), die Wünsche bleiben im Gerät` }));
+    teile.push(wuensche);
+
+    if (!plan) {
+      teile.push(el('p', { class: 'unter', text: 'Lernplan noch nicht geladen, braucht einmal Netz.' }));
+      teile.push(statusZeile());
+      return teile;
+    }
+    // Wochenmarken: ✓ = jede Frage des Themas einmal beantwortet, sonst beantwortet/gesamt
+    const stand = Object.fromEntries(Object.entries(faecher).map(([id, fa]) => [id, { daten: fa.daten, fortschritt: fa.fortschritt }]));
+    for (const g of K.huntWochen(plan, stand, heute())) {
+      const k = el('section', { class: 'karte' }, el('h3', { text: `${g.name} · Klausur ${datum(g.klausur)}` }));
+      for (const w of g.wochen) {
+        k.append(el('p', { class: 'marke' + (w.ueberfaellig ? ' rot' : ''), text: `bis ${datum(w.bis)}` + (w.ueberfaellig ? ' · überfällig' : '') + (w.erledigt ? ' · erledigt' : '') }));
+        const ul = el('ul', { class: 'hunt-liste' });
+        for (const t of w.themen) {
+          ul.append(el('li', {}, el('button', {
+            class: 'hunt-thema' + (t.fertig ? ' durch' : ''),
+            onclick: () => { aktivFach = g.fach; localStorage.setItem('altfragen_fach', g.fach); zeige('thema', { rang: t.rang }); },
+          }, el('span', { class: 'hunt-stand', text: t.fertig ? '✓' : `${t.beantwortet}/${t.gesamt}` }), el('span', { text: `${t.rang} · ${t.titel}` }))));
+        }
+        for (const x of w.extra) ul.append(el('li', { class: 'hunt-extra' }, eintrag(x)));
+        k.append(ul);
+      }
+      if (g.hinweis) k.append(el('p', { class: 'unter klein', text: g.hinweis }));
+      teile.push(k);
+    }
+    // Kurze Listen; bisFebruar trägt je Eintrag {wann, was}
+    const liste = (titel, eintraege, hinweis = null) => {
+      if (!eintraege || !eintraege.length) return null;
+      const ul = el('ul', { class: 'hunt-liste punkte' }, ...eintraege.map(x => el('li', {}, x.wann ? el('span', {}, el('strong', { text: x.wann + ' ' }), mdZeile(x.was)) : eintrag(x))));
+      return el('section', { class: 'karte' }, el('h3', { text: titel }), hinweis ? el('p', { class: 'unter klein', text: hinweis }) : null, ul);
+    };
+    teile.push(liste('Nachholen, nebenher', plan.nachholen, plan.nachholenHinweis));
+    teile.push(liste('Bis Februar', plan.bisFebruar));
+    teile.push(liste('Bis zum M2', plan.bisM2));
+    teile.push(statusZeile());
+    return teile;
+  }
+  // Ein Eintrag aus plan.json: Text mit **fett**, oder {text, link} mit kleinem Verweis (nur https-Adressen)
+  function eintrag(x) {
+    if (typeof x === 'string') return mdZeile(x);
+    const link = x && /^https:\/\//.test(x.link || '') ? el('a', { class: 'verweis', href: x.link, target: '_blank', rel: 'noopener', text: ' öffnen' }) : null;
+    return el('span', {}, mdZeile(x ? x.text : ''), link);
   }
 
   // ---------- Bildschirm: Ranking ----------
@@ -992,7 +1175,7 @@
 
   const BILDER = {
     start: bildStart, themen: bildThemen, thema: bildThema, frage: bildFrage, 'runde-ende': bildRundeEnde,
-    'probe-wahl': bildProbeWahl, einstellungen: bildEinstellungen, faecher: bildFaecher, ranking: bildRanking,
+    'probe-wahl': bildProbeWahl, einstellungen: bildEinstellungen, faecher: bildFaecher, ranking: bildRanking, hunt: bildHunt,
   };
 
   // ---------- Start ----------

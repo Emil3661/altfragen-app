@@ -353,3 +353,43 @@ test('Fächer: nach Klausurdatum je Semester, vergangene zuletzt', () => {
   assert.deepStrictEqual(g.map(x => x.faecher.map(y => y.name)), [['Humgen', 'MiBi'], ['Chir', 'Neuro'], ['Alt', 'Älter']]);
   assert.deepStrictEqual(K.faecherGruppen(liste, '2027-02-12')[0].faecher.map(y => y.name), ['Humgen', 'MiBi']);
 });
+
+test('Hunt: Wochenmarken mit Lernstand, erledigte vergangene Wochen fallen weg, Unbekanntes wird übergangen', () => {
+  const f = K.leererFortschritt('test');
+  // Thema 2: die eine beantwortbare Frage beantworten, das Bruchstück zählt nicht mit
+  const q2 = daten.themen.find(t => t.rang === 2).fragen.find(q => q.typ !== 'fragment');
+  K.versuchBuchen(f, q2.id, { wahl: [q2.optionen[0].t] }, '2026-11-20T10:00:00Z', 'g');
+  const plan = { wochen: [
+    { fach: 'test', bis: '2026-11-22', themen: [2] },
+    { fach: 'test', bis: '2026-11-22', themen: [1] },
+    { fach: 'test', bis: '2026-12-06', themen: [2, 1, 99], extra: ['Probeklausur 1'] },
+    { fach: 'fehlt', bis: '2026-12-06', themen: [1] },
+  ], hinweise: { test: 'Marke am Sonntag' } };
+  const g = K.huntWochen(plan, { test: { daten, fortschritt: f } }, '2026-11-28');
+  assert.strictEqual(g.length, 1);
+  assert.deepStrictEqual([g[0].name, g[0].hinweis], [daten.name, 'Marke am Sonntag']);
+  assert.deepStrictEqual(g[0].wochen.map(w => [w.bis, w.ueberfaellig, w.erledigt]), [['2026-11-22', true, false], ['2026-12-06', false, false]]);
+  assert.deepStrictEqual(g[0].wochen[1].themen.map(t => [t.rang, t.fertig]), [[2, true], [1, false]]);
+  assert.deepStrictEqual(g[0].wochen[1].extra, ['Probeklausur 1']);
+});
+
+test('Lernwünsche: Zusammenführen je ID, gelöscht gewinnt immer, sonst später, beide Richtungen gleich', () => {
+  const a = { format: 1, wuensche: {
+    w1: { text: 'Pharma Antikoagulanzien', zeit: '2026-11-28T10:00:00Z' },
+    w2: { text: 'EKG', zeit: '2026-11-28T10:00:00Z' },
+  } };
+  const b = { format: 1, wuensche: {
+    w2: { text: 'EKG', zeit: '2026-11-28T10:00:00Z', geloescht: '2026-11-28T10:00:00Z' },
+    w3: { text: 'Säure-Base', zeit: '2026-11-28T09:00:00Z' },
+  } };
+  const x = K.wuenscheZusammenfuehren(a, b);
+  assert.deepStrictEqual(x, K.wuenscheZusammenfuehren(b, a));
+  assert.deepStrictEqual(K.wuenscheListe(x).map(w => w.text), ['Säure-Base', 'Pharma Antikoagulanzien']);
+  const spaeter = { wuensche: { w1: { text: 'Pharma Antikoagulanzien', zeit: '2026-11-28T11:00:00Z', geloescht: '2026-11-28T11:00:00Z' } } };
+  assert.deepStrictEqual(K.wuenscheListe(K.wuenscheZusammenfuehren(x, spaeter)).map(w => w.text), ['Säure-Base']);
+  assert.deepStrictEqual(K.wuenscheListe(K.wuenscheZusammenfuehren(null, K.leererHunt())), []);
+  // Grabstein mit früherer Zeit (Uhr des zweiten Geräts geht nach) gewinnt trotzdem
+  const frueh = { wuensche: { w3: { text: 'Säure-Base', zeit: '2026-11-28T08:00:00Z', geloescht: '2026-11-28T08:00:00Z' } } };
+  assert.deepStrictEqual(K.wuenscheListe(K.wuenscheZusammenfuehren(x, frueh)), K.wuenscheListe(K.wuenscheZusammenfuehren(frueh, x)));
+  assert.ok(!K.wuenscheListe(K.wuenscheZusammenfuehren(x, frueh)).some(w => w.text === 'Säure-Base'));
+});
