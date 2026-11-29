@@ -84,7 +84,7 @@ FAECHER = {
         'probeklausuren': [f'{_UMWELT}/Umweltmedizin — Probeklausur 1.md', f'{_UMWELT}/Umweltmedizin — Probeklausur 2.md'],
         'minuten': 60,
         'ordner': f'{FACHORDNER}/umwelt',
-        'durchgang': '2027-01-23',
+        'durchgang': '2027-01-31',
         'm2': f'{_UMWELT}/Umweltmedizin — M2.json',
     },
     'humgen': {
