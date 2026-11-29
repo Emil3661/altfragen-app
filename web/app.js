@@ -6,7 +6,7 @@
   const M = Markdown;
   const D = Drive;
   const BEREICH = 'https://www.googleapis.com/auth/drive.file';
-  const VERSION = '1.10';
+  const VERSION = '1.11';
 
   // ---------- Ablage im Browser (IndexedDB) ----------
   // Schlüssel-Wert-Speicher: konfig, fragen:<fach>, fortschritt:<fach>. Größer als localStorage erlaubt.
@@ -629,6 +629,15 @@
     return el('span', {}, mdZeile(x ? x.text : ''), link);
   }
 
+  // M2-Marke eines Themas: „M2“ mit gefüllten und leeren Punkten (wert von skala), bei Themen ohne Examensbezug
+  // (kein) „kein M2“, ohne Angabe null. Der Grund steht als title, im Thema als eigene Zeile
+  function m2Marke(t) {
+    if (!t.m2) return null;
+    const { wert, skala } = t.m2;
+    const text = t.m2.kein ? 'kein M2' : 'M2 ' + '●'.repeat(wert) + '○'.repeat(Math.max(0, skala - wert));
+    return el('span', { class: 'm2-marke', title: t.m2.warum || '', text });
+  }
+
   // ---------- Bildschirm: Ranking ----------
   // Kleine Fassung der Ranking-Tabelle: Rang, Thema, erwartete Fragen, kumulierter Anteil, Trend, Haken.
   // Der Haken ist ein Schritt je Thema ("ranking") und wird wie Meditricks und Kern mit Drive abgeglichen.
@@ -663,7 +672,8 @@
       };
       rumpf.append(el('tr', { class: z.abgehakt ? 'ab' : '' },
         el('td', { class: 'nr', text: String(z.rang) }),
-        el('td', { class: 't' }, el('button', { class: 'thema-knopf', onclick: () => zeige('thema', { rang: z.rang }), text: z.titel })),
+        el('td', { class: 't' }, el('button', { class: 'thema-knopf', onclick: () => zeige('thema', { rang: z.rang }), text: z.titel }),
+          m2Marke(fach().ix.themen.get(z.rang) || {})),
         el('td', { text: z.erwartet === null ? '–' : komma(z.erwartet) }),
         el('td', { text: z.kumuliert === null ? '–' : `${z.kumuliert} %` }),
         el('td', { class: 'trend', title: z.trend || '', text: TREND[z.trend] || '' }),
@@ -721,7 +731,7 @@
       const wert = el('span', { class: 'balken-wert' });
       wert.style.width = `${Math.round(anteil * 100)}%`;
       teile.push(el('button', { class: 'balken' + (st.fertig ? ' fertig' : ''), onclick: () => zeige('thema', { rang: t.rang }) },
-        el('span', { class: 'balken-name' }, el('strong', { text: `${t.rang} ` }), t.titel, t.stufe ? el('span', { class: 'unter', text: ` · ${t.stufe}` }) : null),
+        el('span', { class: 'balken-name' }, el('strong', { text: `${t.rang} ` }), t.titel, t.stufe ? el('span', { class: 'unter', text: ` · ${t.stufe}` }) : null, m2Marke(t)),
         el('span', { class: 'balken-zahl', text: info.join(' · ') }),
         el('span', { class: 'balken-spur' }, wert)));
     }
@@ -760,6 +770,7 @@
     const setze = (feld, wert) => { K.schrittSetzen(fach().fortschritt, rang, feld, wert, jetzt()); lokalSpeichern(aktivFach); abgleichPlanen(); zeige('thema', { rang }, true, true); };
     const teile = [kopf(`${t.rang} · ${t.titel}`)];
     teile.push(el('p', { class: 'unter', text: [t.stufe ? `Stufe ${t.stufe}` : null, t.meta].filter(Boolean).join(' · ') }));
+    if (t.m2) teile.push(el('p', { class: 'unter klein0 m2-zeile' }, m2Marke(t), t.m2.warum ? ` · ${t.m2.warum}` : null));
     teile.push(schritteZeile(st));
 
     // 1 Meditricks
@@ -777,6 +788,8 @@
     const mitText = (t.abschnitte || []).filter(a => /\S/.test(a.text || ''));
     for (const a of mitText) kern.append(el('details', { class: 'mehr' }, el('summary', { text: a.titel }), md(a.text)));
     if (t.gefragt && t.gefragt.length) kern.append(el('details', { class: 'mehr' }, el('summary', { text: 'So wurde gefragt' }), md(t.gefragt.map(g => (/^\s*[-*] /.test(g) ? g : '- ' + g)).join('\n'))));
+    // Was das M2 zu diesem Thema zusätzlich prüft, nur bei Kern-Themen des Examens
+    if (t.m2kern) kern.append(el('details', { class: 'mehr m2' }, el('summary', { text: 'M2' }), md(t.m2kern)));
     kern.append(st.kern
       ? el('div', { class: 'leiste' }, el('p', { class: 'gruen', text: 'Gelesen' }), knopf('Zurücksetzen', () => setze('kern', null), 'leise'))
       : knopf('Kern gelesen', () => setze('kern', 'ja')));
@@ -887,7 +900,9 @@
     const zeigen = !probe || runde.probe.abgegeben;
     const gefragt = [q.mal > 1 ? `${q.mal}× gefragt` : null, q.herkunft || null].filter(Boolean).join(' · ');
     // Eigene Frage aus einem Bruchstück: kleines E vorn in derselben Zeile, schon vor dem Lösen sichtbar
-    const eigen = q.eigen ? el('span', { class: 'eigen' }, el('span', { class: 'eigen-e', text: 'E' }), ' eigene Frage aus Bruchstück') : null;
+    // Eigener Fall im Examensstil (M2) wird genauso gekennzeichnet, mit „M2“ im Kästchen
+    const eigen = q.eigen ? el('span', { class: 'eigen' }, el('span', { class: 'eigen-e', text: 'E' }), ' eigene Frage aus Bruchstück')
+      : q.m2fall ? el('span', { class: 'eigen' }, el('span', { class: 'eigen-e', text: 'M2' }), ' eigener Fall im Examensstil') : null;
     if (zeigen && (gefragt || nFalsch || eigen)) {
       teile.push(el('div', { class: 'marke herkunft' }, eigen, eigen && (gefragt || nFalsch) ? ' · ' : null,
         gefragt || null, gefragt && nFalsch ? ' · ' : null,

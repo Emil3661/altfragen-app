@@ -3,7 +3,8 @@
 Rein: <QUELLE>/src/<fach>/index.json, out/<fach>/NN.txt, ergaenzt/<fach>/NN.txt (über fmt.lade),
       bei Fächern mit eigenem Fachordner dessen src/index.json, out/NN.txt, ergaenzt/NN.txt,
       <QUELLE>/erklaert/<fach>/NN.txt (ausgebaute Erklärungen, optional),
-      das Lernskript und die beiden Probeklausuren des Fachs (nur gelesen).
+      das Lernskript und die beiden Probeklausuren des Fachs (nur gelesen),
+      optional Kernfakten ohne Altfrage und die M2-Datei des Fachs (Einträge kernfakten und m2 in faecher.py).
 Raus: build/fragen-<fach>.json nach FORMAT.md. Weicht das Gebaute vom Lernskript oder einer Probeklausur ab,
       wird die Liste der Abweichungen ausgegeben, nichts geschrieben und mit Code 1 beendet.
 Die Aufbereitung (Reihenfolge, Nummerierung, Mischen der Optionen) folgt render.py der Quelle.
@@ -564,6 +565,55 @@ def kernfakten_lesen(text, fehler):
     return aus
 
 
+# ---------- M2-Gewichtung ----------
+
+def m2_einbauen(fach, daten, quelle, fehler):
+    """M2-Angaben an die Themen hängen und eigene Fälle im Examensstil hinten an ihr Thema anfügen.
+
+    Rein: Fragendaten nach dem Abgleich mit Lernskript und Probeklausuren (die Fälle stehen in keinem von beiden) und
+    die Quelle {"themen": {"<rang>": {"wert", "skala", "quelle", "warum", "kern", "faelle"}}}, Aufbau in FORMAT.md.
+    Raus: nichts, ändert daten. Fehler (unbekannter Rang, Wert außerhalb der Skala, Fall ohne richtige Option) landen
+    in 'fehler'. Fälle bekommen die ID <rang>.M01 usw., ihre Optionen werden fest je ID gemischt.
+    """
+    nach_rang = {t['rang']: t for t in daten['themen']}
+    for schl, m in quelle.get('themen', {}).items():
+        ort = f'M2 Thema {schl}'
+        t = nach_rang.get(int(schl)) if str(schl).isdigit() else None
+        if t is None:
+            fehler.append(f'{ort}: kein Thema mit diesem Rang')
+            continue
+        skala, wert = m.get('skala'), m.get('wert')
+        # „kein M2“: Thema ohne Examensbezug, dann ohne Punkte. Sonst Punkte: isinstance schließt Kommazahlen und
+        # Text aus; bool ist in Python auch int, deshalb eigens ausgeschlossen
+        if m.get('kein') is True:
+            t['m2'] = {'kein': True, 'quelle': m.get('quelle', ''), 'warum': m.get('warum', '')}
+        elif not all(isinstance(x, int) and not isinstance(x, bool) for x in (skala, wert)) or not 0 <= wert <= skala:
+            fehler.append(f'{ort}: Wert {wert!r} passt nicht zur Skala {skala!r}')
+            continue
+        else:
+            t['m2'] = {'wert': wert, 'skala': skala, 'quelle': m.get('quelle', ''), 'warum': m.get('warum', '')}
+        if (m.get('kern') or '').strip():
+            t['m2kern'] = m['kern'].strip()
+        nr = max((q['nr'] for q in t['fragen']), default=0)
+        for k, f in enumerate(m.get('faelle', []), start=1):
+            fid = f'{t["rang"]}.M{k:02d}'
+            opts = f.get('optionen') or []
+            if len(opts) < 4 or not any(o.get('richtig') for o in opts) or not all(o.get('t') and o.get('w') for o in opts):
+                fehler.append(f'{fid}: Fall braucht mindestens vier Optionen mit Text und Begründung und eine richtige')
+                continue
+            # Feste Mischung je Fach und ID, damit die richtige Antwort nicht immer an derselben Stelle steht
+            # und ein Neubau dieselbe Reihenfolge ergibt
+            gemischt = list(opts)
+            random.Random(f'{fach}-{fid}').shuffle(gemischt)
+            nr += 1
+            t['fragen'].append({
+                'id': fid, 'nr': nr, 'abschnitt': None, 'mal': 0, 'typ': 'positiv', 'stamm': f['stamm'],
+                'aussagen': None, 'loesung': None, 'neu': list(f.get('neu', [])), 'institut': [], 'hinweis': [],
+                'ids': '', 'herkunft': '', 'm2fall': True,
+                'optionen': [{'t': o['t'], 'w': o['w'], 'richtig': bool(o.get('richtig')), 'erg': False, 'fest': False}
+                             for o in gemischt]})
+
+
 # ---------- Ablauf ----------
 
 def lesen(pfad):
@@ -614,6 +664,15 @@ def main(argv):
         else:
             fehler.append(f'Kernfakten fehlen: {cfg["kernfakten"]}')
 
+    # M2-Gewichtung (Marke, Klappfeld, eigene Fälle), nur wenn das Fach eine Datei dafür nennt. Erst nach dem
+    # Abgleich mit Lernskript und Probeklausuren, weil die Fälle in keinem von beiden stehen
+    if cfg.get('m2'):
+        if os.path.exists(cfg['m2']):
+            with open(cfg['m2'], encoding='utf-8-sig') as d:
+                m2_einbauen(fach, daten, json.load(d), fehler)
+        else:
+            fehler.append(f'M2-Datei fehlt: {cfg["m2"]}')
+
     if fehler:
         print(f'{len(fehler)} Abweichungen, nichts geschrieben:')
         for f in fehler:
@@ -637,6 +696,10 @@ def main(argv):
     eigen = sum(1 for q in alle if 'eigen' in q)
     if eigen or daten.get('ohneAltfrage'):
         print(f'Eigene Fragen aus Bruchstücken: {eigen} · Kernfakten ohne Altfrage: {len(daten.get("ohneAltfrage", []))}')
+    if cfg.get('m2'):
+        m2 = [t for t in daten['themen'] if 'm2' in t]
+        print(f'M2: {len(m2)} Themen mit Marke, {sum(1 for t in m2 if "m2kern" in t)} mit Klappfeld, '
+              f'{sum(1 for q in alle if q.get("m2fall"))} eigene Fälle')
     print(f'geschrieben: {ziel}')
     return 0
 

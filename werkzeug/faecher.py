@@ -4,7 +4,8 @@ Rein: nichts. Raus: FAECHER (Name, Klausur, Plan, Lernskript, Probeklausuren je 
 Optional je Fach: 'ordner' = Fachordner im Aufbau des Skills altfragen (src/index.json, out/NN.txt,
 ergaenzt/NN.txt), sonst gilt QUELLE mit Unterordnern je Fach. 'durchgang' = Zieldatum des ersten Durchgangs,
 sonst sieben Tage vor der Klausur. 'kernfakten' = Markdown-Datei mit Kernfakten zu Themen ohne Altfrage
-(Aufbau in bauen.kernfakten_lesen), erscheint in der App am Ende der Themenliste.
+(Aufbau in bauen.kernfakten_lesen), erscheint in der App am Ende der Themenliste. 'm2' = JSON-Datei mit
+M2-Marke, Klappfeld und eigenen Fällen je Thema (Aufbau in FORMAT.md), liegt wie die Fragen nur lokal.
 Aufruf: from faecher import FAECHER, REPO, BUILD, DRIVE_APP, QUELLE
 """
 import os
@@ -49,6 +50,7 @@ FAECHER = {
         'lernskript': f'{_MIBI}/MiBi Teil 1 — Lernskript.md',
         'probeklausuren': [f'{_MIBI}/MiBi Teil 1 — Probeklausur 1.md', f'{_MIBI}/MiBi Teil 1 — Probeklausur 2.md'],
         'minuten': 45,
+        'm2': f'{_MIBI}/MiBi Teil 1 — M2.json',
     },
     'innere': {
         'name': 'Innere Teil 1',

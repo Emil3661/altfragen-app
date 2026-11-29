@@ -25,4 +25,4 @@ Abgeschaltet: Gelernt wird nur in der App. Die Konfiguration trägt für jedes F
 
 Lernskript und Probeklausuren je Fach liegen lokal in `altfragen_work/app_quellen/<fach>` (Pfade in `werkzeug/faecher.py`). Ablauf: im Fachordner neu setzen (`render.py`, bei geänderten Probeklausur-Fragen `probeklausur.py`), die Dateien nach `app_quellen/<fach>` kopieren, `python werkzeug/bauen.py <fach>`, dann `python werkzeug/veroeffentlichen.py fragen <fach>`. Hat eine Frage-ID neuen Inhalt, braucht es `--erzwingen`; das geht nur, solange es zu ihr weder Versuch noch Stern gibt. So auch, wenn aus einem Bruchstück eine eigene Frage wird (Zeile `EIGEN:` in der Quelle, Feld `eigen` in `FORMAT.md`): Die ID bleibt.
 
-Kernfakten zu Themen ohne Altfrage liest `bauen.py` aus der Datei, die `kernfakten` in `faecher.py` nennt (bisher nur Innere).
+Kernfakten zu Themen ohne Altfrage liest `bauen.py` aus der Datei, die `kernfakten` in `faecher.py` nennt (bisher nur Innere). M2-Marke, Klappfeld „M2“ und eigene Fälle im Examensstil ebenso aus der Datei unter `m2` (bisher nur MiBi), Aufbau in `FORMAT.md`.

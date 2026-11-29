@@ -264,5 +264,57 @@ class Kernfakten(unittest.TestCase):
                 self.assertTrue(fehler)
 
 
+class M2(unittest.TestCase):
+    """M2-Marke, Klappfeld und eigene Fälle: Felder am Thema, Fälle hinten mit eigener ID, Formfehler werden gemeldet."""
+
+    FALL = {'stamm': 'Fall?', 'neu': ['Extra'], 'optionen': [
+        {'t': 'A', 'w': 'a', 'richtig': True}, {'t': 'B', 'w': 'b'}, {'t': 'C', 'w': 'c'}, {'t': 'D', 'w': 'd'}]}
+
+    def bauen_mit(self, quelle):
+        d, fehler = json.loads(json.dumps(DATEN)), []
+        bauen.m2_einbauen('test', d, quelle, fehler)
+        return d, fehler
+
+    def test_einbau(self):
+        rang = DATEN['themen'][0]['rang']
+        d, fehler = self.bauen_mit({'themen': {str(rang): {'wert': 2, 'skala': 5, 'quelle': 'Q', 'warum': 'W',
+                                                            'kern': '- x\n', 'faelle': [self.FALL, self.FALL]}}})
+        self.assertEqual(fehler, [])
+        t = d['themen'][0]
+        self.assertEqual((t['m2'], t['m2kern']), ({'wert': 2, 'skala': 5, 'quelle': 'Q', 'warum': 'W'}, '- x'))
+        alt = DATEN['themen'][0]['fragen']
+        neu = t['fragen'][len(alt):]
+        # Alte Fragen unverändert vorn, die Fälle hinten mit fortlaufender Nummer
+        self.assertEqual(t['fragen'][:len(alt)], alt)
+        self.assertEqual([q['id'] for q in neu], [f'{rang}.M01', f'{rang}.M02'])
+        self.assertEqual([q['nr'] for q in neu], [alt[-1]['nr'] + 1, alt[-1]['nr'] + 2])
+        self.assertTrue(all(q['m2fall'] and q['typ'] == 'positiv' for q in neu))
+        self.assertEqual(sorted(o['t'] for o in neu[0]['optionen'] if o['richtig']), ['A'])
+        # Zweiter Bau mischt gleich
+        self.assertEqual(self.bauen_mit({'themen': {str(rang): {'wert': 2, 'skala': 5, 'faelle': [self.FALL]}}})[0]
+                         ['themen'][0]['fragen'][len(alt)]['optionen'], neu[0]['optionen'])
+        # Ohne kern kein Klappfeld, die übrigen Themen ohne Marke
+        d, _ = self.bauen_mit({'themen': {str(rang): {'wert': 0, 'skala': 3}}})
+        self.assertNotIn('m2kern', d['themen'][0])
+        self.assertTrue(all('m2' not in t for t in d['themen'][1:]))
+        # „kein M2“ ohne Punkte
+        d, fehler = self.bauen_mit({'themen': {str(rang): {'kein': True, 'warum': 'W'}}})
+        self.assertEqual((fehler, d['themen'][0]['m2']), ([], {'kein': True, 'quelle': '', 'warum': 'W'}))
+
+    def test_formfehler(self):
+        rang = str(DATEN['themen'][0]['rang'])
+        ohne_richtig = {**self.FALL, 'optionen': [{**o, 'richtig': False} for o in self.FALL['optionen']]}
+        faelle = {
+            'unbekannter Rang': {'999': {'wert': 1, 'skala': 3}},
+            'Wert über Skala': {rang: {'wert': 4, 'skala': 3}},
+            'Wert keine Zahl': {rang: {'wert': '2', 'skala': 3}},
+            'ohne richtige Option': {rang: {'wert': 1, 'skala': 3, 'faelle': [ohne_richtig]}},
+            'zu wenig Optionen': {rang: {'wert': 1, 'skala': 3, 'faelle': [{**self.FALL, 'optionen': self.FALL['optionen'][:3]}]}},
+        }
+        for name, themen in faelle.items():
+            with self.subTest(name):
+                self.assertTrue(self.bauen_mit({'themen': themen})[1])
+
+
 if __name__ == '__main__':
     unittest.main()
