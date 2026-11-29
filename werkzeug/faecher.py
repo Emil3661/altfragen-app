@@ -62,6 +62,7 @@ FAECHER = {
                            f'{_INNERE}/Innere Teil 1 — Probeklausur 2.md'],
         'minuten': 90,
         'kernfakten': f'{_INNERE}/Innere Teil 1 — Kernfakten ohne Altfrage.md',
+        'm2': f'{_INNERE}/Innere Teil 1 — M2.json',
     },
     'gyn': {
         'name': 'Gyn Testat',
