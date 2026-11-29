@@ -96,6 +96,7 @@ FAECHER = {
         'minuten': 60,
         'ordner': f'{FACHORDNER}/humgen',
         'durchgang': '2027-01-21',
+        'm2': f'{_HUMGEN}/Humangenetik — M2.json',
     },
     'neuro': {
         'name': 'Neurologie',
