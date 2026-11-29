@@ -572,8 +572,9 @@ def m2_einbauen(fach, daten, quelle, fehler):
 
     Rein: Fragendaten nach dem Abgleich mit Lernskript und Probeklausuren (die Fälle stehen in keinem von beiden) und
     die Quelle {"themen": {"<rang>": {"wert", "skala", "quelle", "warum", "kern", "faelle"}}}, Aufbau in FORMAT.md.
-    Raus: nichts, ändert daten. Fehler (unbekannter Rang, Wert außerhalb der Skala, Fall ohne richtige Option) landen
-    in 'fehler'. Fälle bekommen die ID <rang>.M01 usw., ihre Optionen werden fest je ID gemischt.
+    Raus: nichts, ändert daten. Fehler (unbekannter Rang, Wert außerhalb der Skala, leerer Punkt im Klappfeld, Fall
+    ohne richtige Option) landen in 'fehler'. Fälle bekommen die ID <rang>.M01 usw., ihre Optionen werden fest je ID
+    gemischt.
     """
     nach_rang = {t['rang']: t for t in daten['themen']}
     for schl, m in quelle.get('themen', {}).items():
@@ -583,17 +584,22 @@ def m2_einbauen(fach, daten, quelle, fehler):
             fehler.append(f'{ort}: kein Thema mit diesem Rang')
             continue
         skala, wert = m.get('skala'), m.get('wert')
-        # „kein M2“: Thema ohne Examensbezug, dann ohne Punkte. Sonst Punkte: isinstance schließt Kommazahlen und
-        # Text aus; bool ist in Python auch int, deshalb eigens ausgeschlossen
-        if m.get('kein') is True:
-            t['m2'] = {'kein': True, 'quelle': m.get('quelle', ''), 'warum': m.get('warum', '')}
-        elif not all(isinstance(x, int) and not isinstance(x, bool) for x in (skala, wert)) or not 0 <= wert <= skala:
+        # Punkte als ganze Zahlen, 0 heißt kein M2: isinstance schließt Kommazahlen und Text aus; bool ist in Python
+        # auch int, deshalb eigens ausgeschlossen
+        if not all(isinstance(x, int) and not isinstance(x, bool) for x in (skala, wert)) or not 0 <= wert <= skala:
             fehler.append(f'{ort}: Wert {wert!r} passt nicht zur Skala {skala!r}')
             continue
-        else:
-            t['m2'] = {'wert': wert, 'skala': skala, 'quelle': m.get('quelle', ''), 'warum': m.get('warum', '')}
-        if (m.get('kern') or '').strip():
-            t['m2kern'] = m['kern'].strip()
+        t['m2'] = {'wert': wert, 'skala': skala, 'quelle': m.get('quelle', ''), 'warum': m.get('warum', '')}
+        # Klappfeld: Abschnitte mit Titel und kräftig bzw. blass markierten Punkten; Abschnitte ohne Punkt fallen weg
+        kern = []
+        for ab in m.get('kern') or []:
+            stark, blass = ab.get('stark') or [], ab.get('blass') or []
+            if not all(isinstance(p, str) and p.strip() for p in stark + blass):
+                fehler.append(f'{ort}: leerer Punkt im Klappfeld-Abschnitt {ab.get("titel")!r}')
+            elif stark or blass:
+                kern.append({'titel': ab.get('titel', ''), 'stark': stark, 'blass': blass})
+        if kern:
+            t['m2kern'] = kern
         nr = max((q['nr'] for q in t['fragen']), default=0)
         for k, f in enumerate(m.get('faelle', []), start=1):
             fid = f'{t["rang"]}.M{k:02d}'

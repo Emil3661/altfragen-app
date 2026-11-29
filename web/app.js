@@ -6,7 +6,7 @@
   const M = Markdown;
   const D = Drive;
   const BEREICH = 'https://www.googleapis.com/auth/drive.file';
-  const VERSION = '1.11';
+  const VERSION = '1.12';
 
   // ---------- Ablage im Browser (IndexedDB) ----------
   // Schlüssel-Wert-Speicher: konfig, fragen:<fach>, fortschritt:<fach>. Größer als localStorage erlaubt.
@@ -629,13 +629,20 @@
     return el('span', {}, mdZeile(x ? x.text : ''), link);
   }
 
-  // M2-Marke eines Themas: „M2“ mit gefüllten und leeren Punkten (wert von skala), bei Themen ohne Examensbezug
-  // (kein) „kein M2“, ohne Angabe null. Der Grund steht als title, im Thema als eigene Zeile
+  // M2-Marke eines Themas: wert gefüllte, dann leere Punkte bis skala, die leeren gedämpft; Wert 0 (kein M2) ganz grau.
+  // Ohne Angabe null. Der Grund steht als title, im Thema als eigene Zeile
   function m2Marke(t) {
     if (!t.m2) return null;
     const { wert, skala } = t.m2;
-    const text = t.m2.kein ? 'kein M2' : 'M2 ' + '●'.repeat(wert) + '○'.repeat(Math.max(0, skala - wert));
-    return el('span', { class: 'm2-marke', title: t.m2.warum || '', text });
+    return el('span', { class: 'm2-marke' + (wert ? '' : ' kein'), title: t.m2.warum || '' },
+      '●'.repeat(wert), el('span', { class: 'm2-leer', text: '○'.repeat(Math.max(0, skala - wert)) }));
+  }
+
+  // Klappfeld M2: je Abschnitt ein fetter Titel, darunter die kräftig markierten Punkte, dann die blassen in Grau
+  function m2Feld(abschnitte) {
+    return el('div', {}, ...abschnitte.map(a => el('div', { class: 'm2-abschnitt' },
+      a.titel ? el('strong', { text: a.titel }) : null,
+      el('ul', {}, ...a.stark.map(p => el('li', {}, mdZeile(p))), ...a.blass.map(p => el('li', { class: 'm2-blass' }, mdZeile(p)))))));
   }
 
   // ---------- Bildschirm: Ranking ----------
@@ -789,7 +796,7 @@
     for (const a of mitText) kern.append(el('details', { class: 'mehr' }, el('summary', { text: a.titel }), md(a.text)));
     if (t.gefragt && t.gefragt.length) kern.append(el('details', { class: 'mehr' }, el('summary', { text: 'So wurde gefragt' }), md(t.gefragt.map(g => (/^\s*[-*] /.test(g) ? g : '- ' + g)).join('\n'))));
     // Was das M2 zu diesem Thema zusätzlich prüft, nur bei Kern-Themen des Examens
-    if (t.m2kern) kern.append(el('details', { class: 'mehr m2' }, el('summary', { text: 'M2' }), md(t.m2kern)));
+    if (t.m2kern) kern.append(el('details', { class: 'mehr m2' }, el('summary', { text: 'M2' }), m2Feld(t.m2kern)));
     kern.append(st.kern
       ? el('div', { class: 'leiste' }, el('p', { class: 'gruen', text: 'Gelesen' }), knopf('Zurücksetzen', () => setze('kern', null), 'leise'))
       : knopf('Kern gelesen', () => setze('kern', 'ja')));

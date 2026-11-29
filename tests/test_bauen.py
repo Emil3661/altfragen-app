@@ -277,11 +277,13 @@ class M2(unittest.TestCase):
 
     def test_einbau(self):
         rang = DATEN['themen'][0]['rang']
-        d, fehler = self.bauen_mit({'themen': {str(rang): {'wert': 2, 'skala': 5, 'quelle': 'Q', 'warum': 'W',
-                                                            'kern': '- x\n', 'faelle': [self.FALL, self.FALL]}}})
+        kern = [{'titel': 'Klinik', 'stark': ['x'], 'blass': ['y']}, {'titel': 'leer', 'stark': [], 'blass': []}]
+        d, fehler = self.bauen_mit({'themen': {str(rang): {'wert': 2, 'skala': 3, 'quelle': 'Q', 'warum': 'W',
+                                                            'kern': kern, 'faelle': [self.FALL, self.FALL]}}})
         self.assertEqual(fehler, [])
         t = d['themen'][0]
-        self.assertEqual((t['m2'], t['m2kern']), ({'wert': 2, 'skala': 5, 'quelle': 'Q', 'warum': 'W'}, '- x'))
+        # Abschnitt ohne Punkte fällt weg
+        self.assertEqual((t['m2'], t['m2kern']), ({'wert': 2, 'skala': 3, 'quelle': 'Q', 'warum': 'W'}, kern[:1]))
         alt = DATEN['themen'][0]['fragen']
         neu = t['fragen'][len(alt):]
         # Alte Fragen unverändert vorn, die Fälle hinten mit fortlaufender Nummer
@@ -297,9 +299,9 @@ class M2(unittest.TestCase):
         d, _ = self.bauen_mit({'themen': {str(rang): {'wert': 0, 'skala': 3}}})
         self.assertNotIn('m2kern', d['themen'][0])
         self.assertTrue(all('m2' not in t for t in d['themen'][1:]))
-        # „kein M2“ ohne Punkte
-        d, fehler = self.bauen_mit({'themen': {str(rang): {'kein': True, 'warum': 'W'}}})
-        self.assertEqual((fehler, d['themen'][0]['m2']), ([], {'kein': True, 'quelle': '', 'warum': 'W'}))
+        # Kein M2 ist Wert 0
+        d, fehler = self.bauen_mit({'themen': {str(rang): {'wert': 0, 'skala': 3, 'warum': 'W'}}})
+        self.assertEqual((fehler, d['themen'][0]['m2']), ([], {'wert': 0, 'skala': 3, 'quelle': '', 'warum': 'W'}))
 
     def test_formfehler(self):
         rang = str(DATEN['themen'][0]['rang'])
@@ -308,6 +310,8 @@ class M2(unittest.TestCase):
             'unbekannter Rang': {'999': {'wert': 1, 'skala': 3}},
             'Wert über Skala': {rang: {'wert': 4, 'skala': 3}},
             'Wert keine Zahl': {rang: {'wert': '2', 'skala': 3}},
+            'ohne Wert': {rang: {'kein': True}},
+            'leerer Punkt': {rang: {'wert': 1, 'skala': 3, 'kern': [{'titel': 'K', 'stark': [' '], 'blass': []}]}},
             'ohne richtige Option': {rang: {'wert': 1, 'skala': 3, 'faelle': [ohne_richtig]}},
             'zu wenig Optionen': {rang: {'wert': 1, 'skala': 3, 'faelle': [{**self.FALL, 'optionen': self.FALL['optionen'][:3]}]}},
         }
