@@ -84,6 +84,7 @@ FAECHER = {
         'minuten': 60,
         'ordner': f'{FACHORDNER}/umwelt',
         'durchgang': '2027-01-23',
+        'm2': f'{_UMWELT}/Umweltmedizin — M2.json',
     },
     'humgen': {
         'name': 'Humangenetik',
