@@ -532,10 +532,11 @@ def probe_zuordnen(daten, roh, text, name):
 # ---------- Kernfakten zu Themen ohne Altfrage ----------
 
 def kernfakten_lesen(text, fehler):
-    """Kernfakten-Datei in eine Liste [{gruppe, titel, kern}] in Dateireihenfolge.
+    """Kernfakten-Datei in eine Liste [{gruppe, titel, kern}] in Dateireihenfolge, zugeordnete mit 'thema' (Rang).
 
     Aufbau: `# <Gruppe>` beginnt eine Gruppe, `## <Thema>` ein Thema, alles bis zur nächsten Überschrift ist sein
-    Kern (Markdown). Thema vor der ersten Gruppe, Thema ohne Text und doppelter Titel sind Fehler.
+    Kern (Markdown). Eine Zeile `→ Thema <Rang>` direkt unter der Themenzeile ordnet es einem Altfragen-Thema zu.
+    Thema vor der ersten Gruppe, Thema ohne Text und doppelter Titel sind Fehler.
     """
     aus, gruppe, akt = [], None, None
     # Ein Byte-Order-Mark am Dateianfang (manche Windows-Editoren setzen es) würde die erste Überschrift verdecken
@@ -551,7 +552,11 @@ def kernfakten_lesen(text, fehler):
             akt = {'gruppe': gruppe, 'titel': z[3:].strip(), 'kern': []}
             aus.append(akt)
             continue
-        if akt is not None:
+        # Zuordnung nur als erste Zeile unter der Themenzeile, damit ein Pfeil im Text nie als Zuordnung gilt
+        zu = re.fullmatch(r'→ Thema (\d+)\s*', z)
+        if akt is not None and zu and not akt['kern'] and 'thema' not in akt:
+            akt['thema'] = int(zu.group(1))
+        elif akt is not None:
             akt['kern'].append(z)
         elif z.strip():
             fehler.append(f'Kernfakten Zeile {nr}: Text außerhalb eines Themas')
@@ -567,15 +572,39 @@ def kernfakten_lesen(text, fehler):
 
 # ---------- M2-Gewichtung ----------
 
+def m2_marke(m, ort, fehler):
+    """Marke {wert, skala, quelle, warum} aus einem Eintrag der M2-Datei; passt der Wert nicht zur Skala: None und
+    ein Eintrag in 'fehler'."""
+    skala, wert = m.get('skala'), m.get('wert')
+    # Punkte als ganze Zahlen, 0 heißt kein M2: isinstance schließt Kommazahlen und Text aus; bool ist in Python
+    # auch int, deshalb eigens ausgeschlossen
+    if not all(isinstance(x, int) and not isinstance(x, bool) for x in (skala, wert)) or not 0 <= wert <= skala:
+        fehler.append(f'{ort}: Wert {wert!r} passt nicht zur Skala {skala!r}')
+        return None
+    return {'wert': wert, 'skala': skala, 'quelle': m.get('quelle', ''), 'warum': m.get('warum', '')}
+
+
 def m2_einbauen(fach, daten, quelle, fehler):
     """M2-Angaben an die Themen hängen und eigene Fälle im Examensstil hinten an ihr Thema anfügen.
 
     Rein: Fragendaten nach dem Abgleich mit Lernskript und Probeklausuren (die Fälle stehen in keinem von beiden) und
-    die Quelle {"themen": {"<rang>": {"wert", "skala", "quelle", "warum", "kern", "faelle"}}}, Aufbau in FORMAT.md.
-    Raus: nichts, ändert daten. Fehler (unbekannter Rang, Wert außerhalb der Skala, leerer Punkt im Klappfeld, Fall
-    ohne richtige Option) landen in 'fehler'. Fälle bekommen die ID <rang>.M01 usw., ihre Optionen werden fest je ID
-    gemischt.
+    die Quelle {"themen": {"<rang>": {"wert", "skala", "quelle", "warum", "kern", "faelle"}},
+    "ohneAltfrage": {"<Titel>": {"wert", "skala", "quelle", "warum"}}}, Aufbau in FORMAT.md.
+    Raus: nichts, ändert daten. Fehler (unbekannter Rang oder Titel, Wert außerhalb der Skala, leerer Punkt im
+    Klappfeld, Fall ohne richtige Option) landen in 'fehler'. Fälle bekommen die ID <rang>.M01 usw., ihre Optionen
+    werden fest je ID gemischt.
     """
+    # Kernfakten ohne Altfrage: nur die Marke, zugeordnet über den Titel der Kernfakten-Datei
+    nach_titel = {t['titel']: t for t in daten.get('ohneAltfrage', [])}
+    for titel, m in quelle.get('ohneAltfrage', {}).items():
+        ort = f'M2 ohne Altfrage {titel!r}'
+        if titel not in nach_titel:
+            fehler.append(f'{ort}: kein Kernfakten-Thema mit diesem Titel')
+            continue
+        marke = m2_marke(m, ort, fehler)
+        if marke:
+            nach_titel[titel]['m2'] = marke
+
     nach_rang = {t['rang']: t for t in daten['themen']}
     for schl, m in quelle.get('themen', {}).items():
         ort = f'M2 Thema {schl}'
@@ -583,13 +612,10 @@ def m2_einbauen(fach, daten, quelle, fehler):
         if t is None:
             fehler.append(f'{ort}: kein Thema mit diesem Rang')
             continue
-        skala, wert = m.get('skala'), m.get('wert')
-        # Punkte als ganze Zahlen, 0 heißt kein M2: isinstance schließt Kommazahlen und Text aus; bool ist in Python
-        # auch int, deshalb eigens ausgeschlossen
-        if not all(isinstance(x, int) and not isinstance(x, bool) for x in (skala, wert)) or not 0 <= wert <= skala:
-            fehler.append(f'{ort}: Wert {wert!r} passt nicht zur Skala {skala!r}')
+        marke = m2_marke(m, ort, fehler)
+        if marke is None:
             continue
-        t['m2'] = {'wert': wert, 'skala': skala, 'quelle': m.get('quelle', ''), 'warum': m.get('warum', '')}
+        t['m2'] = marke
         # Klappfeld: Abschnitte mit Titel und kräftig bzw. blass markierten Punkten; Abschnitte ohne Punkt fallen weg
         kern = []
         for ab in m.get('kern') or []:
@@ -618,6 +644,31 @@ def m2_einbauen(fach, daten, quelle, fehler):
                 'ids': '', 'herkunft': '', 'm2fall': True,
                 'optionen': [{'t': o['t'], 'w': o['w'], 'richtig': bool(o.get('richtig')), 'erg': False, 'fest': False}
                              for o in gemischt]})
+
+
+def blueprint_verteilen(daten, fehler):
+    """Zugeordnete Kernfakten als Klappfeld „Aus dem Blueprint“ an ihr Altfragen-Thema hängen.
+
+    Rein: daten mit 'ohneAltfrage' (nach m2_einbauen, damit die Marke mitwandert). Raus: nichts, ändert daten:
+    Einträge mit 'thema' wandern als {titel, kern, m2} nach themen[].blueprint und fallen aus 'ohneAltfrage'; bleibt
+    dort nichts, fällt das Feld weg. Unbekannter Rang ist ein Fehler.
+    """
+    nach_rang = {t['rang']: t for t in daten['themen']}
+    bleibt = []
+    for e in daten.get('ohneAltfrage', []):
+        if 'thema' not in e:
+            bleibt.append(e)
+        elif e['thema'] not in nach_rang:
+            fehler.append(f'Kernfakten {e["titel"]!r}: kein Thema mit Rang {e["thema"]}')
+        else:
+            feld = {'titel': e['titel'], 'kern': e['kern']}
+            if 'm2' in e:
+                feld['m2'] = e['m2']
+            nach_rang[e['thema']].setdefault('blueprint', []).append(feld)
+    if bleibt:
+        daten['ohneAltfrage'] = bleibt
+    else:
+        daten.pop('ohneAltfrage', None)
 
 
 # ---------- Ablauf ----------
@@ -679,6 +730,9 @@ def main(argv):
         else:
             fehler.append(f'M2-Datei fehlt: {cfg["m2"]}')
 
+    # Zugeordnete Kernfakten in ihr Thema, erst jetzt, damit die M2-Marke über den Titel schon dran ist
+    blueprint_verteilen(daten, fehler)
+
     if fehler:
         print(f'{len(fehler)} Abweichungen, nichts geschrieben:')
         for f in fehler:
@@ -700,12 +754,15 @@ def main(argv):
     print('Typen: ' + ', '.join(f'{k} {v}' for k, v in typen.items()))
     print('Probeklausuren: ' + ', '.join(f'{p["name"]} {len(p["fragen"])} Fragen' for p in daten['probeklausuren']))
     eigen = sum(1 for q in alle if 'eigen' in q)
-    if eigen or daten.get('ohneAltfrage'):
-        print(f'Eigene Fragen aus Bruchstücken: {eigen} · Kernfakten ohne Altfrage: {len(daten.get("ohneAltfrage", []))}')
+    blaupause = sum(len(t.get('blueprint', [])) for t in daten['themen'])
+    if eigen or daten.get('ohneAltfrage') or blaupause:
+        print(f'Eigene Fragen aus Bruchstücken: {eigen} · Kernfakten ohne Altfrage: {len(daten.get("ohneAltfrage", []))}'
+              f' · im Thema aus dem Blueprint: {blaupause}')
     if cfg.get('m2'):
         m2 = [t for t in daten['themen'] if 'm2' in t]
         print(f'M2: {len(m2)} Themen mit Marke, {sum(1 for t in m2 if "m2kern" in t)} mit Klappfeld, '
-              f'{sum(1 for q in alle if q.get("m2fall"))} eigene Fälle')
+              f'{sum(1 for q in alle if q.get("m2fall"))} eigene Fälle, '
+              f'{sum(1 for t in daten.get("ohneAltfrage", []) if "m2" in t)} ohne Altfrage mit Marke')
     print(f'geschrieben: {ziel}')
     return 0
 

@@ -263,6 +263,37 @@ class Kernfakten(unittest.TestCase):
                 bauen.kernfakten_lesen(text, fehler)
                 self.assertTrue(fehler)
 
+    def test_zuordnung(self):
+        # Nur die erste Zeile unter dem Titel ordnet zu; ein Pfeil weiter unten bleibt Text
+        fehler = []
+        aus = bauen.kernfakten_lesen('# G\n## A\n→ Thema 3\n- x\n## B\n- y\n→ Thema 4\n', fehler)
+        self.assertEqual(fehler, [])
+        self.assertEqual((aus[0]['thema'], aus[0]['kern']), (3, '- x'))
+        self.assertNotIn('thema', aus[1])
+        self.assertEqual(aus[1]['kern'], '- y\n→ Thema 4')
+
+    def test_verteilen(self):
+        # Zugeordnete wandern mit Marke ins Thema, die übrigen bleiben; unbekannter Rang ist ein Fehler
+        d, fehler = json.loads(json.dumps(DATEN)), []
+        rang = d['themen'][0]['rang']
+        m2 = {'wert': 2, 'skala': 3, 'quelle': 'Q', 'warum': 'W'}
+        d['ohneAltfrage'] = [{'gruppe': 'G', 'titel': 'A', 'kern': '- x', 'thema': rang, 'm2': m2},
+                             {'gruppe': 'G', 'titel': 'B', 'kern': '- y'}]
+        bauen.blueprint_verteilen(d, fehler)
+        self.assertEqual(fehler, [])
+        self.assertEqual(d['themen'][0]['blueprint'], [{'titel': 'A', 'kern': '- x', 'm2': m2}])
+        self.assertEqual([t['titel'] for t in d['ohneAltfrage']], ['B'])
+        # Alle zugeordnet: das Feld fällt weg
+        d2 = json.loads(json.dumps(DATEN))
+        d2['ohneAltfrage'] = [{'gruppe': 'G', 'titel': 'A', 'kern': '- x', 'thema': rang}]
+        bauen.blueprint_verteilen(d2, [])
+        self.assertNotIn('ohneAltfrage', d2)
+        fehler = []
+        d3 = json.loads(json.dumps(DATEN))
+        d3['ohneAltfrage'] = [{'gruppe': 'G', 'titel': 'A', 'kern': '- x', 'thema': 999}]
+        bauen.blueprint_verteilen(d3, fehler)
+        self.assertTrue(fehler)
+
 
 class M2(unittest.TestCase):
     """M2-Marke, Klappfeld und eigene Fälle: Felder am Thema, Fälle hinten mit eigener ID, Formfehler werden gemeldet."""
@@ -318,6 +349,22 @@ class M2(unittest.TestCase):
         for name, themen in faelle.items():
             with self.subTest(name):
                 self.assertTrue(self.bauen_mit({'themen': themen})[1])
+
+    def test_ohne_altfrage(self):
+        # Marke über den Titel der Kernfakten, Themen ohne Eintrag bleiben ohne; unbekannter Titel und falscher Wert
+        # sind Fehler
+        d, fehler = json.loads(json.dumps(DATEN)), []
+        d['ohneAltfrage'] = [{'gruppe': 'G', 'titel': 'A', 'kern': '- x'}, {'gruppe': 'G', 'titel': 'B', 'kern': '- y'}]
+        bauen.m2_einbauen('test', d, {'ohneAltfrage': {'B': {'wert': 2, 'skala': 3, 'quelle': 'Q', 'warum': 'W'}}}, fehler)
+        self.assertEqual(fehler, [])
+        self.assertNotIn('m2', d['ohneAltfrage'][0])
+        self.assertEqual(d['ohneAltfrage'][1]['m2'], {'wert': 2, 'skala': 3, 'quelle': 'Q', 'warum': 'W'})
+        for name, eintrag in {'unbekannter Titel': {'C': {'wert': 1, 'skala': 3}},
+                              'Wert über Skala': {'A': {'wert': 4, 'skala': 3}}}.items():
+            with self.subTest(name):
+                fehler = []
+                bauen.m2_einbauen('test', json.loads(json.dumps(d)), {'ohneAltfrage': eintrag}, fehler)
+                self.assertTrue(fehler)
 
 
 if __name__ == '__main__':

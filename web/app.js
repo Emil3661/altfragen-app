@@ -6,7 +6,7 @@
   const M = Markdown;
   const D = Drive;
   const BEREICH = 'https://www.googleapis.com/auth/drive.file';
-  const VERSION = '1.12';
+  const VERSION = '1.13';
 
   // ---------- Ablage im Browser (IndexedDB) ----------
   // Schlüssel-Wert-Speicher: konfig, fragen:<fach>, fortschritt:<fach>. Größer als localStorage erlaubt.
@@ -757,9 +757,16 @@
     let gruppe;
     for (const t of liste) {
       if (t.gruppe && t.gruppe !== gruppe) { gruppe = t.gruppe; teile.push(el('div', { class: 'marke', text: gruppe })); }
-      teile.push(el('details', { class: 'mehr kernfakt' }, el('summary', { text: t.titel }), md(t.kern)));
+      teile.push(kernfaktFeld(t, t.titel, 'mehr kernfakt'));
     }
     return teile;
+  }
+
+  // Klappfeld mit den Kernfakten eines Blueprint-Themas. Mit M2-Marke stehen die Punkte hinter dem Titel und
+  // aufgeklappt zuerst die Zeile mit Kapiteln oder Grund
+  function kernfaktFeld(t, titel, klasse) {
+    const zeile = t.m2 ? el('p', { class: 'unter klein0 m2-zeile' }, m2Marke(t), t.m2.warum ? ` · ${t.m2.warum}` : null) : null;
+    return el('details', { class: klasse }, el('summary', {}, titel, m2Marke(t)), zeile, md(t.kern));
   }
 
   function kopf(titel) {
@@ -797,6 +804,8 @@
     if (t.gefragt && t.gefragt.length) kern.append(el('details', { class: 'mehr' }, el('summary', { text: 'So wurde gefragt' }), md(t.gefragt.map(g => (/^\s*[-*] /.test(g) ? g : '- ' + g)).join('\n'))));
     // Was das M2 zu diesem Thema zusätzlich prüft, nur bei Kern-Themen des Examens
     if (t.m2kern) kern.append(el('details', { class: 'mehr m2' }, el('summary', { text: 'M2' }), m2Feld(t.m2kern)));
+    // Blueprint-Kernfakten, die zu diesem Thema gehören: freiwilliger Lesestoff, berührt weder Plan noch Lernstand
+    for (const b of t.blueprint || []) kern.append(kernfaktFeld(b, `Aus dem Blueprint · ${b.titel}`, 'mehr'));
     kern.append(st.kern
       ? el('div', { class: 'leiste' }, el('p', { class: 'gruen', text: 'Gelesen' }), knopf('Zurücksetzen', () => setze('kern', null), 'leise'))
       : knopf('Kern gelesen', () => setze('kern', 'ja')));
