@@ -6,7 +6,7 @@
   const M = Markdown;
   const D = Drive;
   const BEREICH = 'https://www.googleapis.com/auth/drive.file';
-  const VERSION = '1.14';
+  const VERSION = '1.15';
 
   // ---------- Ablage im Browser (IndexedDB) ----------
   // Schlüssel-Wert-Speicher: konfig, fragen:<fach>, fortschritt:<fach>. Größer als localStorage erlaubt.
@@ -876,7 +876,8 @@
     let liste = qs;
     let pos = 0;
     if (wie === 'weiter') {
-      const i = qs.findIndex(q => q.typ !== 'fragment' && !K.beantwortet(q, fa.fortschritt.versuche[q.id]));
+      // Erste offene Frage, die zählt (K.zaehlt: keine Bruchstücke, keine M2-Fälle); findIndex gibt -1, wenn keine
+      const i = qs.findIndex(q => K.zaehlt(q) && !K.beantwortet(q, fa.fortschritt.versuche[q.id]));
       pos = Math.max(0, i);
     }
     if (wie === 'falsch' || wie === 'markiert') {
@@ -952,9 +953,9 @@
     const zeigen = !probe || runde.probe.abgegeben;
     const gefragt = [q.mal > 1 ? `${q.mal}× gefragt` : null, q.herkunft || null].filter(Boolean).join(' · ');
     // Eigene Frage aus einem Bruchstück: kleines E vorn in derselben Zeile, schon vor dem Lösen sichtbar
-    // Eigener Fall im Examensstil (M2) wird genauso gekennzeichnet, mit „M2“ im Kästchen
+    // Eigener Fall im Examensstil: nur das Kästchen „M2“, ohne Text
     const eigen = q.eigen ? el('span', { class: 'eigen' }, el('span', { class: 'eigen-e', text: 'E' }), ' eigene Frage aus Bruchstück')
-      : q.m2fall ? el('span', { class: 'eigen' }, el('span', { class: 'eigen-e', text: 'M2' }), ' eigener Fall im Examensstil') : null;
+      : q.m2fall ? el('span', { class: 'eigen' }, el('span', { class: 'eigen-e', text: 'M2' })) : null;
     if (zeigen && (gefragt || nFalsch || eigen)) {
       teile.push(el('div', { class: 'marke herkunft' }, eigen, eigen && (gefragt || nFalsch) ? ' · ' : null,
         gefragt || null, gefragt && nFalsch ? ' · ' : null,

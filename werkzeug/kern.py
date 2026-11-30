@@ -300,6 +300,12 @@ def beantwortet(frage, versuche):
     return bool(ergebnisse(frage, versuche))
 
 
+def zaehlt(frage):
+    """Zählt für Fortschritt, Plan und Tempo: jede Altfrage, auch eigene Fragen aus einem Bruchstück. Nicht:
+    Bruchstücke ohne Optionen und eigene M2-Fälle (m2fall), die im Thema als Bonus stehen und nichts aufhalten."""
+    return frage['typ'] != 'fragment' and not frage.get('m2fall')
+
+
 def falsch_zahl(frage, versuche):
     """Wie oft eine Frage falsch beantwortet wurde, zurückgenommene Versuche ausgenommen."""
     return sum(1 for v in gueltige(versuche) if ergebnis(frage, v) == 'falsch')
@@ -563,9 +569,9 @@ def tempo(daten, f, heute):
     sieben Tage vor der Klausur, daraus Fragen pro Tag."""
     ziel = daten.get('durchgang') or plus_tage(daten['klausur'], -7)
     tage = max(1, tage_zwischen(heute, ziel) + 1)
-    # Zählt je Pflichtthema die Fragen ohne Bruchstücke, die noch nicht beantwortet sind
+    # Zählt je Pflichtthema die Fragen, für die zaehlt gilt und die noch nicht beantwortet sind
     offen = sum(1 for t, optional in plan_liste(daten) if not optional for q in t['fragen']
-                if q['typ'] != 'fragment' and not beantwortet(q, f['versuche'].get(q['id'])))
+                if zaehlt(q) and not beantwortet(q, f['versuche'].get(q['id'])))
     return {'ziel': ziel, 'tage': tage, 'offen': offen, 'pro_tag': math.ceil(offen / tage),
             'bis_klausur': tage_zwischen(heute, daten['klausur'])}
 

@@ -530,6 +530,26 @@ class Plan(unittest.TestCase):
         self.assertEqual((tp['ziel'], tp['tage'], tp['pro_tag'], tp['bis_klausur']), ('2027-02-11', 4, 1, 4))
 
 
+    def test_m2fall_ist_bonus(self):
+        # Eigene M2-Fälle zählen nicht fürs Tempo, stehen aber in ✗ und ☆; gleicher Fall wie im JavaScript-Test
+        m2 = {'id': '1.M01', 'nr': 'M01', 'abschnitt': None, 'mal': 1, 'typ': 'positiv', 'stamm': 'Fall',
+              'aussagen': None, 'm2fall': True, 'loesung': None, 'neu': [], 'hinweis': [], 'ids': '',
+              'optionen': [{'t': 'Ja', 'w': '', 'richtig': True, 'erg': False},
+                           {'t': 'Nein', 'w': '', 'richtig': False, 'erg': False}]}
+        daten = copy.deepcopy(DATEN)
+        daten['themen'][0]['fragen'].append(m2)
+        self.assertEqual(kern.tempo(daten, kern.leerer_fortschritt('test'), '2026-11-09')['offen'], 4)
+        f = kern.leerer_fortschritt('test')
+        f['versuche'] = {'1.Q01': [app_versuch('a', '2026-11-09T10:00:00Z', ['Banane'])],
+                         '1.Q02': [app_versuch('b', '2026-11-09T10:01:00Z', ['Gurke'])],
+                         '1.Q03': [app_versuch('c', '2026-11-09T10:02:00Z', [], falsch=True)],
+                         '1.M01': [app_versuch('d', '2026-11-09T10:03:00Z', ['Nein'])]}
+        kern.stern_setzen(f, '1.M01', True, '2026-11-09T10:04:00Z')
+        self.assertEqual(kern.tempo(daten, f, '2026-11-09')['offen'], 1)
+        self.assertIn('1.M01', [x['frage']['id'] for x in kern.falsch_sammlung(daten, f)])
+        self.assertIn('1.M01', [x['frage']['id'] for x in kern.markiert_sammlung(daten, f)])
+
+
 class RankingHaken(unittest.TestCase):
     """Der Haken des Themenrankings ist ein Schritt wie Kern und Meditricks und muss den Abgleich überstehen."""
 

@@ -183,6 +183,28 @@ test('Nächstes Thema, sobald alle Fragen einmal beantwortet sind, auch ohne Med
   assert.strictEqual(K.naechstesThema(daten, f).thema.rang, 2);
 });
 
+// Eigene M2-Fälle sind Bonus: Sie zählen weder für Tempo noch für den Stand des Themas, stehen aber in ✗ und ☆.
+// Gleicher Fall in tests/test_kern.py (Plan.test_m2fall_ist_bonus)
+test('M2-Fall hält Plan und Tempo nicht auf, bleibt in den Sammlungen', () => {
+  const m2 = { id: '1.M01', nr: 'M01', abschnitt: null, mal: 1, typ: 'positiv', stamm: 'Fall', aussagen: null, m2fall: true,
+    optionen: [{ t: 'Ja', w: '', richtig: true, erg: false }, { t: 'Nein', w: '', richtig: false, erg: false }],
+    loesung: null, neu: [], hinweis: [], ids: '' };
+  const d = { ...daten, themen: daten.themen.map(t => (t.rang === 1 ? { ...t, fragen: [...t.fragen, m2] } : t)) };
+  const f = K.leererFortschritt('test');
+  assert.strictEqual(K.tempo(d, f, '2026-11-09').offen, 4);
+  assert.strictEqual(K.themaStand(d.themen[0], f).gesamt, 3);
+  K.versuchBuchen(f, '1.Q01', { wahl: ['Banane'] }, '2026-11-09T10:00:00Z', 'g');
+  K.versuchBuchen(f, '1.Q02', { wahl: ['Gurke'] }, '2026-11-09T10:01:00Z', 'g');
+  K.versuchBuchen(f, '1.Q03', { wahl: [], falsch: true }, '2026-11-09T10:02:00Z', 'g');
+  K.versuchBuchen(f, '1.M01', { wahl: ['Nein'] }, '2026-11-09T10:03:00Z', 'g');
+  K.sternSetzen(f, '1.M01', true, '2026-11-09T10:04:00Z');
+  assert.strictEqual(K.themaStand(d.themen[0], f).fertig, true);
+  assert.strictEqual(K.naechstesThema(d, f).thema.rang, 2);
+  assert.strictEqual(K.tempo(d, f, '2026-11-09').offen, 1);
+  assert.ok(K.falschSammlung(d, f).some(x => x.frage.id === '1.M01'));
+  assert.ok(K.markiertSammlung(d, f).some(x => x.frage.id === '1.M01'));
+});
+
 test('Docs-Escapes zählen als dieselbe Option', () => {
   assert.strictEqual(K.normal('Birne 3\\. Klasse \\= gut  '), 'Birne 3. Klasse = gut');
   assert.strictEqual(K.normal('*unsicher*'), 'unsicher');

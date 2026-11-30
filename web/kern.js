@@ -189,6 +189,11 @@ const Kern = (() => {
   function beantwortet(q, versuche) {
     return ergebnisse(q, versuche).length > 0;
   }
+  // Zählt für Fortschritt, Plan, Tempo und Hunt: jede Altfrage, auch eigene Fragen aus einem Bruchstück. Nicht:
+  // Bruchstücke ohne Optionen und eigene M2-Fälle (m2fall), die im Thema als Bonus stehen und nichts aufhalten
+  function zaehlt(q) {
+    return q.typ !== 'fragment' && !q.m2fall;
+  }
   // Wie oft eine Frage falsch beantwortet wurde, zurückgenommene Versuche ausgenommen
   function falschZahl(q, versuche) {
     return gueltige(versuche).filter(v => ergebnis(q, v) === 'falsch').length;
@@ -456,10 +461,11 @@ const Kern = (() => {
   }
 
   // Stand eines Themas: beantwortete Fragen, Ergebnis der letzten Antwort je Frage, Schritte, nächste offene Frage.
+  // Gezählt werden nur Fragen, für die zaehlt gilt
   function themaStand(t, f) {
     const st = { gesamt: 0, beantwortet: 0, richtig: 0, falsch: 0, naechste: null };
     for (const q of t.fragen) {
-      if (q.typ === 'fragment') continue;
+      if (!zaehlt(q)) continue;
       st.gesamt += 1;
       const vs = ergebnisse(q, f.versuche[q.id]);
       if (!vs.length) { if (!st.naechste) st.naechste = q; continue; }
@@ -486,7 +492,7 @@ const Kern = (() => {
     return null;
   }
 
-  // Tempo für den ersten Durchgang: offene Pflichtfragen bis zum Zieldatum des Fachs (durchgang),
+  // Tempo für den ersten Durchgang: offene Pflichtfragen (zaehlt) bis zum Zieldatum des Fachs (durchgang),
   // ohne eigenes Ziel bis sieben Tage vor der Klausur. a || b = a, wenn a gesetzt ist, sonst b
   function tempo(daten, f, heute) {
     const ziel = daten.durchgang || plusTage(daten.klausur, -7);
@@ -495,7 +501,7 @@ const Kern = (() => {
     for (const p of planListe(daten)) {
       if (p.optional) continue;
       for (const q of p.thema.fragen) {
-        if (q.typ !== 'fragment' && !beantwortet(q, f.versuche[q.id])) offen += 1;
+        if (zaehlt(q) && !beantwortet(q, f.versuche[q.id])) offen += 1;
       }
     }
     return { ziel, tage, offen, proTag: Math.ceil(offen / tage), bisKlausur: tageZwischen(heute, daten.klausur) };
@@ -654,7 +660,7 @@ const Kern = (() => {
 
   return {
     LEER, normal, schluessel, zustandAus, erschliessen, lernskriptLesen, lernskriptSchreiben, ergebnis, ergebnisse,
-    beantwortet, falschZahl, tagVon, plusTage, tageZwischen, gueltige, letzterVersuch, leererFortschritt,
+    beantwortet, zaehlt, falschZahl, tagVon, plusTage, tageZwischen, gueltige, letzterVersuch, leererFortschritt,
     vervollstaendigen, zusammenfuehren, abgleichen, sollZustand, versuchBuchen, versuchAendern, versuchZuruecknehmen,
     schrittSetzen, schrittWert, sternAn, sternSetzen, planListe, themaStand, naechstesThema, tempo, mischen,
     falschSammlung, markiertSammlung, rankingZeilen, semesterVon, faecherGruppen, huntWochen, leererHunt,

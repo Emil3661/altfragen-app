@@ -73,14 +73,19 @@ def auswertung(daten, fortschritt, md_text=None, md_zeit=None, heute=None, jetzt
             themen.append(eintrag)
 
     alle = [q for t in daten['themen'] for q in t['fragen']]
+    # Fortschritt nur aus Fragen, die zählen (kern.zaehlt): M2-Fälle sind Bonus und stehen nur in den Themenzeilen
+    beantw = [q for q in alle if kern.letztes_ergebnis(q, f['versuche'].get(q['id'])) is not None]
     # Lesefehler lesbar machen: Frage-ID -> Thema.Nr, "<rang>#<nr>" -> unbekannte Frage
     lesefehler = [marke.get(x, x.replace('#', '.') + ' (gibt es nicht)') for x in fehler]
     return {
         'heute': heute,
-        'gesamt': sum(1 for q in alle if q['typ'] != 'fragment'),
+        'gesamt': sum(1 for q in alle if kern.zaehlt(q)),
         'bruchstuecke': sum(1 for q in alle if q['typ'] == 'fragment'),
-        'bearbeitet': sum(t['n'] for t in themen),
-        'richtig': sum(t['richtig'] for t in themen),
+        'bearbeitet': sum(1 for q in beantw if kern.zaehlt(q)),
+        'richtig': sum(1 for q in beantw if kern.zaehlt(q)
+                       and kern.letztes_ergebnis(q, f['versuche'].get(q['id'])) == 'richtig'),
+        'm2faelle': sum(1 for q in alle if q.get('m2fall')),
+        'm2_bearbeitet': sum(1 for q in beantw if q.get('m2fall')),
         'stand': stand,
         'themen': sorted(themen, key=lambda t: t['rang']),
         'tempo': kern.tempo(daten, f, heute),
@@ -98,6 +103,8 @@ def bericht(a, daten):
     n = a['bruchstuecke']
     z.append(f'Bearbeitet {a["bearbeitet"]} von {a["gesamt"]} Fragen'
              + (f' ({n} {"Bruchstück" if n == 1 else "Bruchstücke"} ohne Antwort nicht gezählt)' if n else ''))
+    if a['m2faelle']:
+        z.append(f'M2-Fälle als Bonus, nicht im Fortschritt: {a["m2_bearbeitet"]} von {a["m2faelle"]} bearbeitet')
     if a['bearbeitet']:
         z.append(f'Stand: Thema {a["stand"][0]}, Frage {a["stand"][1]}')
         z.append(f'Zuletzt richtig: {a["richtig"]} ({100 * a["richtig"] // a["bearbeitet"]} %)')

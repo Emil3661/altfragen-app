@@ -4,6 +4,7 @@ Rein: tests/vektoren/fragen.json und lernskript.md. Raus: unittest-Ergebnis. Bra
 Aufruf: python -m unittest discover -s tests -v
 """
 import contextlib
+import copy
 import io
 import json
 import os
@@ -90,6 +91,20 @@ class Zaehlung(unittest.TestCase):
         self.assertIn('Thema 1 Obst: 1 von 2 zuletzt richtig\n   falsch:   1.3\n   Stern:    1.1', t)
         self.assertIn('Sammlungen: ✗ 1 je falsch · ☆ 1 markiert', t)
         self.assertNotIn('fällig', t)
+
+    def test_m2fall_zaehlt_nicht_zum_fortschritt(self):
+        # Ein beantworteter M2-Fall ändert Gesamtzahl, Bearbeitet und Tempo nicht, steht aber im Bericht
+        daten = copy.deepcopy(DATEN)
+        daten['themen'][0]['fragen'].append({'id': '1.M01', 'nr': 'M01', 'typ': 'positiv', 'stamm': 'Fall',
+                                             'm2fall': True, 'optionen': [{'t': 'Ja', 'richtig': True}]})
+        f = kern.leerer_fortschritt('test')
+        f['versuche'] = {'1.M01': [{'id': 'm', 'zeit': '2026-11-08T20:00:00Z', 'wahl': ['Ja'], 'unsicher': False,
+                                    'falsch': False, 'quelle': 'app', 'geaendert': '2026-11-08T20:00:00Z',
+                                    'geloescht': None}]}
+        a = auswerten.auswertung(daten, f, MD, MD_ZEIT, '2026-11-09', JETZT)
+        self.assertEqual((a['gesamt'], a['bearbeitet'], a['richtig'], a['tempo']['offen']), (4, 3, 2, 1))
+        self.assertEqual((a['m2faelle'], a['m2_bearbeitet']), (1, 1))
+        self.assertIn('M2-Fälle als Bonus, nicht im Fortschritt: 1 von 1 bearbeitet', auswerten.bericht(a, daten))
 
 
 class Aufruf(unittest.TestCase):
