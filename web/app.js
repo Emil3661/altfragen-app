@@ -6,7 +6,7 @@
   const M = Markdown;
   const D = Drive;
   const BEREICH = 'https://www.googleapis.com/auth/drive.file';
-  const VERSION = '1.13';
+  const VERSION = '1.14';
 
   // ---------- Ablage im Browser (IndexedDB) ----------
   // Schlüssel-Wert-Speicher: konfig, fragen:<fach>, fortschritt:<fach>. Größer als localStorage erlaubt.
@@ -629,13 +629,48 @@
     return el('span', {}, mdZeile(x ? x.text : ''), link);
   }
 
-  // M2-Marke eines Themas: wert gefüllte, dann leere Punkte bis skala, die leeren gedämpft; Wert 0 (kein M2) ganz grau.
-  // Ohne Angabe null. Der Grund steht als title, im Thema als eigene Zeile
+  // M2-Punkte auf der AMBOSS-Skala 0–5: wert gefüllte, aufgefüllt auf mindestens drei Stellen mit gedämpften leeren.
+  // Die Punkte sind die Zahl, keine Ziffer daneben
+  const m2Punkte = wert => ['●'.repeat(wert), el('span', { class: 'm2-leer', text: '○'.repeat(Math.max(0, 3 - wert)) })];
+  // Name eines Werts für Legende und Thema; ab 3 „sehr oft“, die Einschätzung „kein M2“ (Feld kein) geht vor
+  const M2_NAMEN = ['selten', 'manchmal', 'oft', 'sehr oft'];
+  const m2Name = m => (m.kein ? 'kein M2' : M2_NAMEN[Math.min(m.wert, 3)]);
+  const m2Geschaetzt = m => m.quelle === 'Einschätzung';
+
+  // M2-Marke eines Themas, ohne Angabe null. Wert 0 ganz grau, geschätzte Werte (kein AMBOSS-Kapitel) blasser.
+  // Name und Grund stehen als title, im Thema als eigene Zeile
   function m2Marke(t) {
     if (!t.m2) return null;
-    const { wert, skala } = t.m2;
-    return el('span', { class: 'm2-marke' + (wert ? '' : ' kein'), title: t.m2.warum || '' },
-      '●'.repeat(wert), el('span', { class: 'm2-leer', text: '○'.repeat(Math.max(0, skala - wert)) }));
+    const m = t.m2;
+    const klasse = 'm2-marke' + (m.wert ? '' : ' kein') + (m2Geschaetzt(m) ? ' geschaetzt' : '');
+    return el('span', { class: klasse, title: [m2Name(m), m.warum].filter(Boolean).join(' · ') }, ...m2Punkte(m.wert));
+  }
+
+  // Zeile im Thema und im Blueprint-Klappfeld: Punkte und Name, dazu die AMBOSS-Kapitel (ab zwei je mit eigenen
+  // Punkten) oder bei geschätzten Werten der Grund
+  function m2Zeile(t) {
+    const m = t.m2;
+    const teile = [m2Marke(t), ` ${m2Name(m)}`];
+    const kapitel = m.kapitel || [];
+    if (kapitel.length > 1) {
+      for (const k of kapitel) teile.push(` · ${k.titel} `, el('span', { class: 'm2-marke' + (k.wert ? '' : ' kein') }, ...m2Punkte(k.wert)));
+    } else if (m.warum) {
+      teile.push(` · ${m2Geschaetzt(m) ? 'geschätzt, ' : ''}${m.warum}`);
+    }
+    return el('p', { class: 'unter klein0 m2-zeile' }, ...teile);
+  }
+
+  // Legende unter Themenliste und Ranking, nur wenn Themen des Fachs Punkte haben; „blass“ und „kein M2“ nur, wenn
+  // es solche Themen gibt
+  function m2Legende(themen) {
+    const marken = themen.filter(t => t.m2).map(t => t.m2);
+    if (!marken.length) return null;
+    const punkte = (w, klasse = '') => el('span', { class: 'm2-marke' + klasse }, ...m2Punkte(w));
+    const teile = ['M2 nach AMBOSS: ', punkte(0, ' kein'), ' selten · ', punkte(1), ' manchmal · ', punkte(2), ' oft · ',
+      punkte(3), ' bis ', punkte(5), ' sehr oft'];
+    if (marken.some(m2Geschaetzt)) teile.push(' · ', punkte(1, ' geschaetzt'), ' geschätzt, kein AMBOSS-Kapitel');
+    if (marken.some(m => m.kein)) teile.push(' · ', punkte(0, ' kein'), ' kein M2');
+    return el('p', { class: 'unter klein m2-legende' }, ...teile);
   }
 
   // Klappfeld M2: je Abschnitt ein fetter Titel, darunter die kräftig markierten Punkte, dann die blassen in Grau
@@ -688,6 +723,7 @@
           el('span', { class: 'kasten', text: z.abgehakt ? '✓' : '' })))));
     }
     teile.push(el('div', { class: 'tabelle-rang' }, el('table', { class: 'rang' }, el('thead', {}, kopfzeile), rumpf)));
+    teile.push(m2Legende(d.themen));
     teile.push(statusZeile());
     return teile;
   }
@@ -742,6 +778,7 @@
         el('span', { class: 'balken-zahl', text: info.join(' · ') }),
         el('span', { class: 'balken-spur' }, wert)));
     }
+    teile.push(m2Legende([...d.themen, ...(d.ohneAltfrage || [])]));
     teile.push(...ohneAltfrage(d));
     teile.push(statusZeile());
     return teile;
@@ -765,8 +802,7 @@
   // Klappfeld mit den Kernfakten eines Blueprint-Themas. Mit M2-Marke stehen die Punkte hinter dem Titel und
   // aufgeklappt zuerst die Zeile mit Kapiteln oder Grund
   function kernfaktFeld(t, titel, klasse) {
-    const zeile = t.m2 ? el('p', { class: 'unter klein0 m2-zeile' }, m2Marke(t), t.m2.warum ? ` · ${t.m2.warum}` : null) : null;
-    return el('details', { class: klasse }, el('summary', {}, titel, m2Marke(t)), zeile, md(t.kern));
+    return el('details', { class: klasse }, el('summary', {}, titel, m2Marke(t)), t.m2 ? m2Zeile(t) : null, md(t.kern));
   }
 
   function kopf(titel) {
@@ -784,7 +820,7 @@
     const setze = (feld, wert) => { K.schrittSetzen(fach().fortschritt, rang, feld, wert, jetzt()); lokalSpeichern(aktivFach); abgleichPlanen(); zeige('thema', { rang }, true, true); };
     const teile = [kopf(`${t.rang} · ${t.titel}`)];
     teile.push(el('p', { class: 'unter', text: [t.stufe ? `Stufe ${t.stufe}` : null, t.meta].filter(Boolean).join(' · ') }));
-    if (t.m2) teile.push(el('p', { class: 'unter klein0 m2-zeile' }, m2Marke(t), t.m2.warum ? ` · ${t.m2.warum}` : null));
+    if (t.m2) teile.push(m2Zeile(t));
     teile.push(schritteZeile(st));
 
     // 1 Meditricks
@@ -802,7 +838,7 @@
     const mitText = (t.abschnitte || []).filter(a => /\S/.test(a.text || ''));
     for (const a of mitText) kern.append(el('details', { class: 'mehr' }, el('summary', { text: a.titel }), md(a.text)));
     if (t.gefragt && t.gefragt.length) kern.append(el('details', { class: 'mehr' }, el('summary', { text: 'So wurde gefragt' }), md(t.gefragt.map(g => (/^\s*[-*] /.test(g) ? g : '- ' + g)).join('\n'))));
-    // Was das M2 zu diesem Thema zusätzlich prüft, nur bei Kern-Themen des Examens
+    // Was das M2 zu diesem Thema zusätzlich prüft, nur bei Themen mit Klappfeld in der M2-Datei
     if (t.m2kern) kern.append(el('details', { class: 'mehr m2' }, el('summary', { text: 'M2' }), m2Feld(t.m2kern)));
     // Blueprint-Kernfakten, die zu diesem Thema gehören: freiwilliger Lesestoff, berührt weder Plan noch Lernstand
     for (const b of t.blueprint || []) kern.append(kernfaktFeld(b, `Aus dem Blueprint · ${b.titel}`, 'mehr'));

@@ -86,7 +86,9 @@ p { margin: 0; }
 /* M2-Marke hinter dem Thementitel: klein, Punkte etwas gesperrt, leere gedämpft, ohne M2 ganz grau; bricht nie um */
 .m2-marke { color: var(--text); font-size: 11px; font-weight: 600; letter-spacing: 0.5px; margin-left: 6px; white-space: nowrap; }
 .m2-leer, .m2-marke.kein { color: var(--leise); }
-.m2-zeile .m2-marke { margin-left: 0; }
+/* Geschätzt (kein AMBOSS-Kapitel): dieselben Punkte, aber blasser */
+.m2-marke.geschaetzt { opacity: .5; }
+.m2-zeile .m2-marke, .m2-legende .m2-marke { margin-left: 0; }
 /* Klappfeld M2: Abschnitte mit etwas Abstand, blass markierte Punkte grau */
 .m2-abschnitt + .m2-abschnitt { margin-top: 8px; }
 .m2-abschnitt ul { margin: 2px 0 0; padding-left: 20px; }

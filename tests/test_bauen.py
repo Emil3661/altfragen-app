@@ -330,9 +330,21 @@ class M2(unittest.TestCase):
         d, _ = self.bauen_mit({'themen': {str(rang): {'wert': 0, 'skala': 3}}})
         self.assertNotIn('m2kern', d['themen'][0])
         self.assertTrue(all('m2' not in t for t in d['themen'][1:]))
-        # Kein M2 ist Wert 0
+        # Wert 0 ist eine Stufe; „kein M2“ steht nur mit kein: true
         d, fehler = self.bauen_mit({'themen': {str(rang): {'wert': 0, 'skala': 3, 'warum': 'W'}}})
         self.assertEqual((fehler, d['themen'][0]['m2']), ([], {'wert': 0, 'skala': 3, 'quelle': '', 'warum': 'W'}))
+        d, fehler = self.bauen_mit({'themen': {str(rang): {'wert': 0, 'skala': 5, 'warum': 'W', 'kein': True}}})
+        self.assertEqual((fehler, d['themen'][0]['m2']), ([], {'wert': 0, 'skala': 5, 'quelle': '', 'warum': 'W', 'kein': True}))
+
+    def test_skala_amboss(self):
+        # AMBOSS-Skala 0–5 mit Kapiteln: Werte bis 5 gehen durch, Kapitel mit Titel und Wert wandern mit
+        rang = DATEN['themen'][0]['rang']
+        kapitel = [{'titel': 'Diabetes', 'wert': 5}, {'titel': 'Nephropathie', 'wert': 0}]
+        d, fehler = self.bauen_mit({'themen': {str(rang): {'wert': 5, 'skala': 5, 'quelle': 'AMBOSS-IMPPact',
+                                                            'warum': 'Diabetes · Nephropathie', 'kapitel': kapitel}}})
+        self.assertEqual(fehler, [])
+        self.assertEqual(d['themen'][0]['m2'], {'wert': 5, 'skala': 5, 'quelle': 'AMBOSS-IMPPact',
+                                                'warum': 'Diabetes · Nephropathie', 'kapitel': kapitel})
 
     def test_formfehler(self):
         rang = str(DATEN['themen'][0]['rang'])
@@ -342,6 +354,10 @@ class M2(unittest.TestCase):
             'Wert über Skala': {rang: {'wert': 4, 'skala': 3}},
             'Wert keine Zahl': {rang: {'wert': '2', 'skala': 3}},
             'ohne Wert': {rang: {'kein': True}},
+            'Wert über AMBOSS-Skala': {rang: {'wert': 6, 'skala': 5}},
+            'Kapitel ohne Titel': {rang: {'wert': 2, 'skala': 5, 'kapitel': [{'titel': ' ', 'wert': 2}]}},
+            'Kapitelwert über Skala': {rang: {'wert': 2, 'skala': 5, 'kapitel': [{'titel': 'K', 'wert': 6}]}},
+            'Kapitel keine Liste': {rang: {'wert': 2, 'skala': 5, 'kapitel': 'K 2'}},
             'leerer Punkt': {rang: {'wert': 1, 'skala': 3, 'kern': [{'titel': 'K', 'stark': [' '], 'blass': []}]}},
             'ohne richtige Option': {rang: {'wert': 1, 'skala': 3, 'faelle': [ohne_richtig]}},
             'zu wenig Optionen': {rang: {'wert': 1, 'skala': 3, 'faelle': [{**self.FALL, 'optionen': self.FALL['optionen'][:3]}]}},

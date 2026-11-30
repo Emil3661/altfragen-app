@@ -573,23 +573,38 @@ def kernfakten_lesen(text, fehler):
 # ---------- M2-Gewichtung ----------
 
 def m2_marke(m, ort, fehler):
-    """Marke {wert, skala, quelle, warum} aus einem Eintrag der M2-Datei; passt der Wert nicht zur Skala: None und
-    ein Eintrag in 'fehler'."""
+    """Marke {wert, skala, quelle, warum, kapitel?, kein?} aus einem Eintrag der M2-Datei; passt ein Wert nicht zur
+    Skala: None und ein Eintrag in 'fehler'. 'kapitel' (je AMBOSS-Kapitel Titel und Wert) und 'kein' (Einschätzung
+    „kein M2“) stehen nur, wenn die Quelle sie hat."""
     skala, wert = m.get('skala'), m.get('wert')
-    # Punkte als ganze Zahlen, 0 heißt kein M2: isinstance schließt Kommazahlen und Text aus; bool ist in Python
+    kapitel = m.get('kapitel')
+
+    # Punkte als ganze Zahlen von 0 bis zur Skala: isinstance schließt Kommazahlen und Text aus; bool ist in Python
     # auch int, deshalb eigens ausgeschlossen
-    if not all(isinstance(x, int) and not isinstance(x, bool) for x in (skala, wert)) or not 0 <= wert <= skala:
+    def zahl(x):
+        return isinstance(x, int) and not isinstance(x, bool)
+    if not zahl(skala) or not zahl(wert) or not 0 <= wert <= skala:
         fehler.append(f'{ort}: Wert {wert!r} passt nicht zur Skala {skala!r}')
         return None
-    return {'wert': wert, 'skala': skala, 'quelle': m.get('quelle', ''), 'warum': m.get('warum', '')}
+    if kapitel is not None and not (isinstance(kapitel, list) and all(
+            isinstance(k, dict) and isinstance(k.get('titel'), str) and k['titel'].strip() and zahl(k.get('wert'))
+            and 0 <= k['wert'] <= skala for k in kapitel)):
+        fehler.append(f'{ort}: Kapitel brauchen Titel und einen Wert bis zur Skala {skala!r}')
+        return None
+    marke = {'wert': wert, 'skala': skala, 'quelle': m.get('quelle', ''), 'warum': m.get('warum', '')}
+    if kapitel:
+        marke['kapitel'] = [{'titel': k['titel'], 'wert': k['wert']} for k in kapitel]
+    if m.get('kein') is True:
+        marke['kein'] = True
+    return marke
 
 
 def m2_einbauen(fach, daten, quelle, fehler):
     """M2-Angaben an die Themen hängen und eigene Fälle im Examensstil hinten an ihr Thema anfügen.
 
     Rein: Fragendaten nach dem Abgleich mit Lernskript und Probeklausuren (die Fälle stehen in keinem von beiden) und
-    die Quelle {"themen": {"<rang>": {"wert", "skala", "quelle", "warum", "kern", "faelle"}},
-    "ohneAltfrage": {"<Titel>": {"wert", "skala", "quelle", "warum"}}}, Aufbau in FORMAT.md.
+    die Quelle {"themen": {"<rang>": {"wert", "skala", "quelle", "warum", "kapitel", "kein", "kern", "faelle"}},
+    "ohneAltfrage": {"<Titel>": {"wert", "skala", "quelle", "warum", "kapitel", "kein"}}}, Aufbau in FORMAT.md.
     Raus: nichts, ändert daten. Fehler (unbekannter Rang oder Titel, Wert außerhalb der Skala, leerer Punkt im
     Klappfeld, Fall ohne richtige Option) landen in 'fehler'. Fälle bekommen die ID <rang>.M01 usw., ihre Optionen
     werden fest je ID gemischt.
