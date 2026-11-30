@@ -109,6 +109,7 @@ FAECHER = {
         'minuten': 60,
         'ordner': f'{FACHORDNER}/neuro',
         'durchgang': '2027-06-12',
+        'm2': f'{_NEURO}/Neurologie — M2.json',
     },
     'paed': {
         'name': 'Kinderheilkunde',
