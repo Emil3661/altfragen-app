@@ -154,6 +154,7 @@ FAECHER = {
         'plan': 'rang',
         'lernskript': f'{_CHIR}/Chirurgie — Lernskript.md',
         'probeklausuren': [f'{_CHIR}/Chirurgie — Probeklausur 1.md', f'{_CHIR}/Chirurgie — Probeklausur 2.md'],
+        'm2': f'{_CHIR}/Chirurgie — M2.json',
         'minuten': 90,
         'ordner': f'{FACHORDNER}/chir',
         'durchgang': '2027-06-12',
