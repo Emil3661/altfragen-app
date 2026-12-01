@@ -205,5 +205,6 @@ FAECHER = {
         'minuten': 60,
         'ordner': f'{FACHORDNER}/psych',
         'durchgang': '2027-07-03',
+        'm2': f'{_PSYCH}/Psychiatrie — M2.json',
     },
 }
