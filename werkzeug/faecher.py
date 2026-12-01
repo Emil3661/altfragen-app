@@ -122,6 +122,7 @@ FAECHER = {
         'minuten': 60,
         'ordner': f'{FACHORDNER}/paed',
         'durchgang': '2027-06-12',
+        'm2': f'{_PAED}/Kinderheilkunde — M2.json',
     },
     'dermato': {
         'name': 'Dermatologie',
