@@ -195,6 +195,7 @@ FAECHER = {
         'lernskript': f'{_GOEK}/Gesundheitsökonomie — Lernskript.md',
         'probeklausuren': [f'{_GOEK}/Gesundheitsökonomie — Probeklausur 1.md',
                            f'{_GOEK}/Gesundheitsökonomie — Probeklausur 2.md'],
+        'm2': f'{_GOEK}/Gesundheitsökonomie — M2.json',
         'minuten': 90,
         'ordner': f'{FACHORDNER}/gesoek',
         'durchgang': '2027-06-26',
