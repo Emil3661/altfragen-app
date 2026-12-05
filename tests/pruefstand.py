@@ -279,9 +279,16 @@ def marathon_fach(g, fach, name):
     kopf_pruefen(g, s0['offen'][0], s0['erledigt'] + 1, s0['gesamt'], wo + ' erste')
     g.breite_ok(f'{name} Frage')
     beantworten(g, s0['offen'][0], True, wo + ' erste')
+    # Bewegung nur einmal je Aktion: Auflösung beim Antworten, nach dem Stern nur noch der Stern
+    if p.locator('.wahl .option').count():
+        pruefe(p.locator('.wahl.frisch').count() == 1, f'{g.name} {wo}: Auflösung ohne Bewegung')
+    pruefe(p.locator('.urteil.frisch').count() == 1, f'{g.name} {wo}: Urteil ohne Bewegung')
     p.click('.stern')
     pruefe(p.locator('.stern.an').count() == 1, f'{g.name} {wo}: Stern nicht gesetzt')
+    pruefe(p.locator('.stern.frisch').count() == 1 and p.locator('.wahl.frisch, .urteil.frisch').count() == 0,
+           f'{g.name} {wo}: Bewegung nach dem Stern falsch')
     p.click('button:text-is("Weiter ›")')
+    pruefe('rein-vor' in (p.locator('#app').get_attribute('class') or ''), f'{g.name} {wo}: Weiter ohne Übergang')
     kopf_pruefen(g, s0['offen'][1], s0['erledigt'] + 2, s0['gesamt'], wo + ' zweite')
     beantworten(g, s0['offen'][1], False, wo + ' zweite')
     p.click('.kopf .zurueck')

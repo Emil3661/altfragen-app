@@ -6,7 +6,7 @@
   const M = Markdown;
   const D = Drive;
   const BEREICH = 'https://www.googleapis.com/auth/drive.file';
-  const VERSION = '1.16';
+  const VERSION = '1.17';
 
   // ---------- Ablage im Browser (IndexedDB) ----------
   // Schlüssel-Wert-Speicher: konfig, fragen:<fach>, fortschritt:<fach>. Größer als localStorage erlaubt.
@@ -110,6 +110,11 @@
   // Der Stapel spiegelt den Browserverlauf: Eintrag n im Verlauf = Tiefe n im Stapel (state.n).
   const stapel = [];
   let nachZurueck = null;
+  // Bewegung: Ein neuer Bildschirm gleitet aus der Richtung herein, in die es geht (richtung 'vor', 'zurueck', beim
+  // Start 'auf' = nur einblenden). frisch = Schlüssel der Aktion, die gerade etwas verändert hat ('antwort:<id>',
+  // 'stern:<id>' …): Nur der nächste Aufbau zeigt dafür eine Animation, spätere Aufbauten desselben Bildschirms nicht
+  let richtung = 'auf';
+  let frisch = null;
   // bleiben = derselbe Bildschirm wird nur aktualisiert, die Scrollposition bleibt
   function zeige(name, param = {}, ersetzen = false, bleiben = false) {
     if (ersetzen && stapel.length) stapel[stapel.length - 1] = { name, param };
@@ -119,12 +124,12 @@
   }
   function zurueck() {
     if (stapel.length > 1) history.back();
-    else zeige('start', {}, true);
+    else { richtung = 'zurueck'; zeige('start', {}, true); }
   }
   // Auf Tiefe `tiefe` zurück (1 = Start), den Browserverlauf mitnehmen, danach optional `danach` ausführen
   function zurueckAuf(tiefe, danach = null) {
     const n = stapel.length - tiefe;
-    if (n <= 0) { if (danach) danach(); else zeichnen(); return; }
+    if (n <= 0) { if (danach) danach(); else { richtung = 'zurueck'; zeichnen(); } return; }
     nachZurueck = danach;
     history.go(-n);
   }
@@ -140,7 +145,7 @@
     if (n < stapel.length) stapel.length = Math.max(1, n);
     const danach = nachZurueck;
     nachZurueck = null;
-    if (danach) danach(); else zeichnen();
+    if (danach) danach(); else { richtung = 'zurueck'; zeichnen(); }
   });
   function zeichnen(bleiben = false) {
     const s = stapel[stapel.length - 1] || { name: 'start', param: {} };
@@ -148,7 +153,21 @@
     app.replaceChildren();
     const bild = BILDER[s.name] || BILDER.start;
     app.append(...[].concat(bild(s.param)).filter(Boolean));
+    if (!bleiben) einblenden(richtung || 'vor');
+    richtung = null;
+    frisch = null;
     window.scrollTo(0, bleiben ? y : 0);
+  }
+  // Klasse rein-<richtung> neu setzen; das Lesen von offsetWidth zwingt den Browser, den Stand ohne Klasse
+  // einmal zu berechnen, sonst liefe die Animation beim zweiten Mal nicht neu an. Tipps gehen dabei nie verloren
+  function einblenden(r) {
+    app.classList.remove('rein-vor', 'rein-zurueck', 'rein-auf');
+    void app.offsetWidth;
+    app.classList.add('rein-' + r);
+  }
+  // Kurzer Impuls wie in einer App: einer bei richtig, zwei bei falsch. Geräte ohne Vibration ignorieren das
+  function summen(falsch) {
+    try { if (navigator.vibrate) navigator.vibrate(falsch ? [14, 60, 14] : 8); } catch (e) { /* ohne Vibration */ }
   }
 
   // ---------- Laden beim Start ----------
@@ -717,6 +736,7 @@
         K.schrittSetzen(fach().fortschritt, z.rang, 'ranking', z.abgehakt ? null : 'ja', jetzt());
         lokalSpeichern(aktivFach);
         abgleichPlanen();
+        frisch = 'haken:' + z.rang;
         zeige('ranking', {}, true, true);
       };
       rumpf.append(el('tr', { class: z.abgehakt ? 'ab' : '' },
@@ -726,7 +746,7 @@
         el('td', { text: z.erwartet === null ? '–' : komma(z.erwartet) }),
         el('td', { text: z.kumuliert === null ? '–' : `${z.kumuliert} %` }),
         el('td', { class: 'trend', title: z.trend || '', text: TREND[z.trend] || '' }),
-        el('td', { class: 'h' }, el('button', { class: 'haken' + (z.abgehakt ? ' an' : ''), onclick: umschalten, 'aria-pressed': z.abgehakt ? 'true' : 'false', 'aria-label': `${z.titel} abhaken` },
+        el('td', { class: 'h' }, el('button', { class: 'haken' + (z.abgehakt ? ' an' : '') + (frisch === 'haken:' + z.rang ? ' frisch' : ''), onclick: umschalten, 'aria-pressed': z.abgehakt ? 'true' : 'false', 'aria-label': `${z.titel} abhaken` },
           el('span', { class: 'kasten', text: z.abgehakt ? '✓' : '' })))));
     }
     teile.push(el('div', { class: 'tabelle-rang' }, el('table', { class: 'rang' }, el('thead', {}, kopfzeile), rumpf)));
@@ -824,7 +844,9 @@
     const f = fa.fortschritt;
     const st = K.themaStand(t, f);
     // Den Fortschritt erst beim Tippen holen: Ein Abgleich im Hintergrund kann ihn inzwischen ersetzt haben
-    const setze = (feld, wert) => { K.schrittSetzen(fach().fortschritt, rang, feld, wert, jetzt()); lokalSpeichern(aktivFach); abgleichPlanen(); zeige('thema', { rang }, true, true); };
+    const setze = (feld, wert) => { K.schrittSetzen(fach().fortschritt, rang, feld, wert, jetzt()); lokalSpeichern(aktivFach); abgleichPlanen(); frisch = 'schritt:' + feld; zeige('thema', { rang }, true, true); };
+    // „Gesehen“ und „Gelesen“ tauchen nach dem Tippen sanft auf
+    const erledigt = (feld, text) => el('p', { class: 'gruen' + (frisch === 'schritt:' + feld ? ' frisch' : ''), text });
     const teile = [kopf(`${t.rang} · ${t.titel}`)];
     teile.push(el('p', { class: 'unter', text: [t.stufe ? `Stufe ${t.stufe}` : null, t.meta].filter(Boolean).join(' · ') }));
     if (t.m2) teile.push(m2Zeile(t));
@@ -833,7 +855,7 @@
     // 1 Meditricks
     teile.push(el('section', { class: 'karte' }, el('h3', { text: '1 · Meditricks zum Thema, ganz' }),
       st.meditricks
-        ? el('div', { class: 'leiste' }, el('p', { class: 'gruen', text: st.meditricks === 'keins' ? 'Gibt es nicht' : 'Gesehen' }), knopf('Zurücksetzen', () => setze('meditricks', null), 'leise'))
+        ? el('div', { class: 'leiste' }, erledigt('meditricks', st.meditricks === 'keins' ? 'Gibt es nicht' : 'Gesehen'), knopf('Zurücksetzen', () => setze('meditricks', null), 'leise'))
         : el('div', { class: 'leiste' }, knopf('Gesehen', () => setze('meditricks', 'ja')), knopf('Gibt es nicht', () => setze('meditricks', 'keins')))));
 
     // 2 Kern
@@ -850,7 +872,7 @@
     // Blueprint-Kernfakten, die zu diesem Thema gehören: freiwilliger Lesestoff, berührt weder Plan noch Lernstand
     for (const b of t.blueprint || []) kern.append(kernfaktFeld(b, `Aus dem Blueprint · ${b.titel}`, 'mehr'));
     kern.append(st.kern
-      ? el('div', { class: 'leiste' }, el('p', { class: 'gruen', text: 'Gelesen' }), knopf('Zurücksetzen', () => setze('kern', null), 'leise'))
+      ? el('div', { class: 'leiste' }, erledigt('kern', 'Gelesen'), knopf('Zurücksetzen', () => setze('kern', null), 'leise'))
       : knopf('Kern gelesen', () => setze('kern', 'ja')));
     teile.push(kern);
 
@@ -999,7 +1021,9 @@
     const geloest = probe ? runde.probe.abgegeben : !!v;
     const auswahl = runde.auswahl[id] || (runde.auswahl[id] = []);
     if (mehrere && !geloest) teile.push(el('p', { class: 'unter', text: 'Mehrere Antworten richtig' }));
-    const liste = el('div', { class: 'wahl' });
+    // Gerade beantwortet: Die Auflösung (grün, falsch, Begründungen) erscheint einmal mit Bewegung
+    const neu = frisch === 'antwort:' + id;
+    const liste = el('div', { class: 'wahl' + (neu ? ' frisch' : '') });
     for (const o of opts) {
       let klasse = 'knopf option';
       const gewaehlt = (v ? v.wahl : auswahl).some(x => K.normal(x) === K.normal(o.t));
@@ -1007,7 +1031,7 @@
         if (o.richtig) klasse += ' richtig';
         else if (gewaehlt) klasse += ' daneben';
         else klasse += ' blass';
-      } else if (gewaehlt) klasse += ' gewaehlt';
+      } else if (gewaehlt) klasse += ' gewaehlt' + (frisch === `wahl:${id}:${K.normal(o.t)}` ? ' frisch' : '');
       // Nach dem Lösen steht die Begründung direkt unter der Option
       if (geloest && o.erg) klasse += ' mit-e';
       liste.append(el('button', { class: klasse, disabled: geloest || null, onclick: () => tippen(q, o, mehrere) },
@@ -1017,7 +1041,7 @@
     if (!geloest && (mehrere || probe)) {
       if (mehrere && !probe) teile.push(knopf('Prüfen', () => antworten(q, auswahl), 'haupt' + (auswahl.length ? '' : ' aus')));
     }
-    if (geloest) teile.push(...loesung(q, v));
+    if (geloest) teile.push(...loesung(q, v, neu));
     teile.push(weiterLeiste(geloest || probe));
     teile.push(statusZeile('leise'));
     return teile;
@@ -1028,10 +1052,11 @@
   function sternKnopf(id) {
     const an = K.sternAn(fach().fortschritt, id);
     return el('button', {
-      class: 'stern' + (an ? ' an' : ''), 'aria-pressed': an ? 'true' : 'false', 'aria-label': an ? 'Stern entfernen' : 'Stern setzen',
+      class: 'stern' + (an ? ' an' : '') + (frisch === 'stern:' + id ? ' frisch' : ''), 'aria-pressed': an ? 'true' : 'false', 'aria-label': an ? 'Stern entfernen' : 'Stern setzen',
       onclick: () => {
         const f = fach().fortschritt;
         K.sternSetzen(f, id, !an, jetzt());
+        frisch = 'stern:' + id;
         lokalSpeichern(aktivFach); abgleichPlanen(); zeige('frage', {}, true, true);
       },
       text: an ? '★' : '☆',
@@ -1043,7 +1068,7 @@
     const auswahl = runde.auswahl[id] || (runde.auswahl[id] = []);
     if (mehrere) {
       const i = auswahl.findIndex(x => K.normal(x) === K.normal(o.t));
-      if (i >= 0) auswahl.splice(i, 1); else auswahl.push(o.t);
+      if (i >= 0) auswahl.splice(i, 1); else { auswahl.push(o.t); frisch = `wahl:${id}:${K.normal(o.t)}`; }
       zeige('frage', {}, true, true);
       return;
     }
@@ -1059,17 +1084,19 @@
     runde.versuch[q.id] = v.id;
     lokalSpeichern(fa.daten.fach);
     abgleichPlanen();
+    if (!runde.probe) summen(K.ergebnis(q, v) === 'falsch');
+    frisch = 'antwort:' + q.id;
     zeige('frage', {}, true, true);
   }
 
   function offeneFrage(q, v, id) {
     const teile = [el('p', { class: 'unter', text: 'Ohne Optionen überliefert: erst selbst beantworten.' })];
     if (!runde.aufgedeckt[id] && !v) {
-      teile.push(knopf('Lösung zeigen', () => { runde.aufgedeckt[id] = true; zeige('frage', {}, true, true); }, 'haupt'));
+      teile.push(knopf('Lösung zeigen', () => { runde.aufgedeckt[id] = true; frisch = 'loesung:' + id; zeige('frage', {}, true, true); }, 'haupt'));
       teile.push(weiterLeiste(false));
       return teile;
     }
-    teile.push(el('div', { class: 'karte' }, el('p', {}, el('strong', { text: 'Lösung: ' }), mdZeile(q.loesung ? q.loesung.t : '')),
+    teile.push(el('div', { class: 'karte' + (frisch === 'loesung:' + id ? ' frisch' : '') }, el('p', {}, el('strong', { text: 'Lösung: ' }), mdZeile(q.loesung ? q.loesung.t : '')),
       q.loesung && q.loesung.w ? el('p', { class: 'unter' }, mdZeile(q.loesung.w)) : null));
     // Unsicher gibt es nicht mehr als Antwort: Dafür steht der Stern oben rechts
     if (!v) {
@@ -1078,8 +1105,9 @@
         knopf('Falsch', () => antworten(q, [], { falsch: true }), 'schlecht-knopf')));
     } else {
       const falsch = K.ergebnis(q, v) === 'falsch';
-      teile.push(el('p', { class: 'urteil ' + (falsch ? 'schlecht' : 'gut'), text: falsch ? 'Falsch' : 'Gewusst' }));
-      teile.push(...zusatz(q));
+      const neu = frisch === 'antwort:' + id;
+      teile.push(el('p', { class: 'urteil ' + (falsch ? 'schlecht' : 'gut') + (neu ? ' frisch' : ''), text: falsch ? 'Falsch' : 'Gewusst' }));
+      teile.push(...zusatz(q, neu));
     }
     teile.push(weiterLeiste(!!v));
     return teile;
@@ -1099,17 +1127,23 @@
   const ergMarke = () => el('span', { class: 'erg-marke', title: 'ergänzt, nicht im Protokoll', 'aria-label': 'ergänzt', text: 'E' });
 
   // Lösung: Urteil und Extra-Fakten. Die Begründungen stehen schon an den Optionen; geraten markiert der Stern.
-  function loesung(q, v) {
+  // neu = gerade beantwortet: Urteil und alles darunter tauchen einmal sanft auf
+  function loesung(q, v, neu = false) {
     const e = v ? K.ergebnis(q, v) : null;
     const urteil = !e ? 'Nicht beantwortet' : e === 'falsch' ? 'Falsch' : 'Richtig';
-    const teile = [el('p', { class: 'urteil ' + (e && e !== 'falsch' ? 'gut' : 'schlecht'), text: urteil })];
-    teile.push(...zusatz(q));
+    const teile = [el('p', { class: 'urteil ' + (e && e !== 'falsch' ? 'gut' : 'schlecht') + (neu ? ' frisch' : ''), text: urteil })];
+    teile.push(...zusatz(q, neu));
     return teile;
   }
 
   // Unter der Lösung: Wertung des Instituts deutlich und zuerst (darauf kann man in der Klausur anfechten),
   // dann Extra-Fakten, übrige Hinweise (Protokollabweichung, Varianten, Quellen) klein und ohne Kasten
-  function zusatz(q) {
+  function zusatz(q, neu = false) {
+    const teile = zusatzTeile(q);
+    if (neu) for (const t of teile) t.classList.add('frisch');
+    return teile;
+  }
+  function zusatzTeile(q) {
     const teile = [];
     for (const t of q.institut || []) teile.push(el('p', { class: 'institut' }, mdZeile(t)));
     if ((q.neu || []).length) {
@@ -1125,7 +1159,7 @@
     const id = runde.liste[runde.pos];
     const vid = runde.versuch[id];
     const leiste = el('div', { class: 'leiste unten' });
-    leiste.append(knopf('‹ Zurück', () => { if (runde.pos > 0) { runde.pos -= 1; zeige('frage', {}, true); } }, 'leise' + (runde.pos > 0 ? '' : ' aus')));
+    leiste.append(knopf('‹ Zurück', () => { if (runde.pos > 0) { runde.pos -= 1; richtung = 'zurueck'; zeige('frage', {}, true); } }, 'leise' + (runde.pos > 0 ? '' : ' aus')));
     if (vid && (!runde.probe || runde.probe.abgegeben) && runde.art !== 'probe') {
       leiste.append(knopf('Antwort zurücknehmen', () => {
         K.versuchZuruecknehmen(fach().fortschritt, id, vid, jetzt());

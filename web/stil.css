@@ -148,3 +148,65 @@ p { margin: 0; }
 /* Marathon unter den Themen: Name links, gekreuzt von allen rechts */
 .knopf.marathon { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 650; }
 .marathon-stand { color: var(--leise); font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; }
+
+/* ---------- Bewegung: nur als Antwort auf Tippen, kurz, einmal je Aktion ---------- */
+/* Kein grauer Tipp-Blitz von Android, kein Markieren beim langen Drücken, kein Warten auf Doppeltipp */
+button, summary, a { -webkit-tap-highlight-color: transparent; }
+button { -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+/* Ein Bildschirm, der seitlich hereingleitet, darf die Seite nicht kurz breiter machen */
+body { overflow-x: clip; }
+:focus-visible { outline: 2px solid var(--akzent); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) {
+  .knopf:not(:disabled):not(.haupt):not(.gut-knopf):not(.schlecht-knopf):hover, .balken:hover, .hunt-knopf:hover { border-color: #3a444d; }
+  .haupt:not(:disabled):hover { filter: brightness(1.08); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Drücken: gibt nach wie eine echte Taste, federt beim Loslassen zurück */
+  .knopf, .balken, .hunt-knopf, .fachwahl { transition: transform 160ms cubic-bezier(.2, .8, .2, 1), background-color 180ms ease, border-color 180ms ease, filter 180ms ease; }
+  .knopf:active:not(:disabled), .balken:active, .hunt-knopf:active { transform: scale(.97); transition-duration: 60ms; }
+  .fachwahl:active { transform: scale(.98); transition-duration: 60ms; }
+  .zurueck, .zahnrad, .stern, .haken, .weg, .thema-knopf, .hunt-thema, .verweis { transition: transform 160ms cubic-bezier(.2, .8, .2, 1), opacity 160ms ease; }
+  .zurueck:active, .zahnrad:active, .stern:active, .haken:active, .weg:active { transform: scale(.86); opacity: .7; transition-duration: 60ms; }
+  .thema-knopf:active, .hunt-thema:active, .verweis:active { opacity: .6; transition-duration: 60ms; }
+
+  /* Bildschirmwechsel: vorwärts von rechts, zurück von links, beim Start nur einblenden */
+  #app.rein-vor { animation: rein-vor 240ms cubic-bezier(.2, .8, .2, 1); }
+  #app.rein-zurueck { animation: rein-zurueck 240ms cubic-bezier(.2, .8, .2, 1); }
+  #app.rein-auf { animation: rein-auf 320ms ease-out; }
+
+  /* Auflösung: Richtiges wird grün und hebt sich kurz, eine falsche Wahl wackelt, der Rest tritt zurück,
+     Begründungen tauchen von oben nach unten auf */
+  .wahl.frisch .option.richtig { animation: richtig 460ms cubic-bezier(.2, .8, .2, 1); }
+  .wahl.frisch .option.daneben { animation: daneben 420ms ease; }
+  .wahl.frisch .option.blass .opt-text { animation: verblassen 320ms ease; }
+  .wahl.frisch .grund, .wahl.frisch .erg-marke { animation: auftauchen 300ms ease-out both; }
+  .wahl.frisch .option:nth-child(2) .grund { animation-delay: 40ms; }
+  .wahl.frisch .option:nth-child(3) .grund { animation-delay: 80ms; }
+  .wahl.frisch .option:nth-child(4) .grund { animation-delay: 120ms; }
+  .wahl.frisch .option:nth-child(n+5) .grund { animation-delay: 160ms; }
+  .urteil.frisch { animation: urteil 340ms cubic-bezier(.2, .8, .2, 1) both; }
+  .extra.frisch, .institut.frisch, .hinweis.frisch, .karte.frisch, .gruen.frisch { animation: auftauchen 300ms ease-out both; }
+  .extra.frisch { animation-delay: 120ms; }
+  .option.gewaehlt.frisch { animation: gewaehlt 200ms ease-out; }
+  /* Stern und Haken ploppen beim Setzen */
+  .stern.an.frisch, .haken.an.frisch .kasten { animation: ploppen 460ms cubic-bezier(.3, 1.6, .5, 1); }
+}
+@keyframes rein-vor { from { opacity: 0; transform: translateX(18px); } }
+@keyframes rein-zurueck { from { opacity: 0; transform: translateX(-18px); } }
+@keyframes rein-auf { from { opacity: 0; } }
+@keyframes richtig { from { background-color: var(--flaeche); border-color: var(--linie); } 35% { transform: scale(1.018); } }
+@keyframes daneben { from { background-color: var(--flaeche); border-color: var(--linie); } 18% { transform: translateX(-6px); } 36% { transform: translateX(5px); } 54% { transform: translateX(-3px); } 72% { transform: translateX(2px); } }
+@keyframes verblassen { from { opacity: 1; } }
+@keyframes auftauchen { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes urteil { from { opacity: 0; transform: translateY(6px); } }
+@keyframes gewaehlt { from { background-color: var(--flaeche); border-color: var(--linie); } }
+@keyframes ploppen { 0% { transform: scale(.55); } 55% { transform: scale(1.22); } 100% { transform: scale(1); } }
+
+/* Klappfelder öffnen und schließen weich, wo der Browser Höhen bis „auto“ animieren kann (Chrome ab 131) */
+@supports (interpolate-size: allow-keywords) {
+  :root { interpolate-size: allow-keywords; }
+  @media (prefers-reduced-motion: no-preference) {
+    details::details-content { block-size: 0; overflow-y: clip; transition: block-size 260ms cubic-bezier(.2, .8, .2, 1), content-visibility 260ms allow-discrete; }
+    details[open]::details-content { block-size: auto; }
+  }
+}
