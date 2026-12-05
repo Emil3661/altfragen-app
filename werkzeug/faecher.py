@@ -143,6 +143,7 @@ FAECHER = {
         'lernskript': f'{_ANAE}/Anästhesiologie — Lernskript.md',
         'probeklausuren': [f'{_ANAE}/Anästhesiologie — Probeklausur 1.md',
                            f'{_ANAE}/Anästhesiologie — Probeklausur 2.md'],
+        'm2': f'{_ANAE}/Anästhesiologie — M2.json',
         'minuten': 90,
         'ordner': f'{FACHORDNER}/anae',
         'durchgang': '2027-06-26',
