@@ -29,7 +29,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 REPO = Path(__file__).resolve().parent.parent
 ARBEIT = REPO / 'build' / '_pruefstand'
@@ -222,9 +222,12 @@ def anmelden(g):
 
 
 def kopf_pruefen(g, q, stelle, gesamt, wo):
+    # Der neue Bildschirm steht erst nach dem Übergang im DOM (View Transitions): auf ihn warten, höchstens 3 s
     soll = f'{q["rang"]} · Frage {q["nr"]} · {stelle}/{gesamt}'
-    ist = g.page.locator('.kopf .marke').inner_text()
-    pruefe(ist == soll, f'{g.name} {wo}: Kopf „{ist}“, erwartet „{soll}“')
+    try:
+        expect(g.page.locator('.kopf .marke')).to_have_text(soll, timeout=3000)
+    except AssertionError:
+        pruefe(False, f'{g.name} {wo}: Kopf „{g.page.locator(".kopf .marke").inner_text()}“, erwartet „{soll}“')
 
 
 def beantworten(g, q, richtig, wo):
@@ -288,11 +291,14 @@ def marathon_fach(g, fach, name):
     pruefe(p.locator('.stern.frisch').count() == 1 and p.locator('.wahl.frisch, .urteil.frisch').count() == 0,
            f'{g.name} {wo}: Bewegung nach dem Stern falsch')
     p.click('button:text-is("Weiter ›")')
-    pruefe('rein-vor' in (p.locator('#app').get_attribute('class') or ''), f'{g.name} {wo}: Weiter ohne Übergang')
+    # Übergang wie bei iOS: Richtung vor, nach ‹ zurück (View Transitions, sonst Klasse rein-* an #app)
+    richtung = lambda: p.evaluate("document.documentElement.dataset.richtung || document.getElementById('app').className")
+    pruefe('vor' in richtung(), f'{g.name} {wo}: Weiter ohne Übergang nach vorn')
     kopf_pruefen(g, s0['offen'][1], s0['erledigt'] + 2, s0['gesamt'], wo + ' zweite')
     beantworten(g, s0['offen'][1], False, wo + ' zweite')
     p.click('.kopf .zurueck')
     g.start()
+    pruefe('zurueck' in richtung(), f'{g.name} {wo}: ‹ ohne Übergang zurück')
     s1 = zahlen_pruefen(g, fach, wo + ' danach')
     pruefe(s1['erledigt'] == s0['erledigt'] + 2, f'{g.name} {wo}: gekreuzt {s0["erledigt"]} → {s1["erledigt"]}')
     pruefe(s0['offen'][1]['id'] in s1['falsch'], f'{g.name} {wo}: falsche Antwort fehlt in ✗')
@@ -332,6 +338,8 @@ def marathon_bis_ende(g, fach, name, beantworten_alle):
     s = g.stand(fach)
     p.click('button.marathon')
     for k in range(s['offenZahl']):
+        # Erst weiter, wenn die Frage an Stelle k da ist; sonst träfe ein Tipp noch den alten Bildschirm
+        expect(p.locator('.kopf .marke')).to_contain_text(f' · {s["erledigt"] + k + 1}/', timeout=3000)
         if beantworten_alle:
             irgendwie_beantworten(g)
         p.click('button:text-is("Fertig")' if k == s['offenZahl'] - 1 else 'button:text-is("Weiter ›")')

@@ -18,7 +18,7 @@ p { margin: 0; }
 .karte { background: var(--flaeche); border: 1px solid var(--linie); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 9px; }
 .karte h2, .karte h3 { margin: 0; }
 .knopf { font: inherit; width: 100%; min-height: 50px; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--linie); background: var(--flaeche); color: var(--text); cursor: pointer; touch-action: manipulation; }
-.knopf:active { transform: scale(.985); }
+.knopf:active:not(:disabled) { filter: brightness(1.25); }
 .haupt { background: var(--akzent); border-color: var(--akzent); color: var(--akzent-text); font-weight: 650; }
 .aus { opacity: .45; }
 .leise { background: transparent; color: var(--leise); min-height: 44px; }
@@ -170,8 +170,8 @@ body { overflow-x: clip; }
   .thema-knopf:active, .hunt-thema:active, .verweis:active { opacity: .6; transition-duration: 60ms; }
 
   /* Bildschirmwechsel: vorwärts von rechts, zurück von links, beim Start nur einblenden */
-  #app.rein-vor { animation: rein-vor 240ms cubic-bezier(.2, .8, .2, 1); }
-  #app.rein-zurueck { animation: rein-zurueck 240ms cubic-bezier(.2, .8, .2, 1); }
+  #app.rein-vor { animation: rein-vor 280ms cubic-bezier(.22, 1, .36, 1); }
+  #app.rein-zurueck { animation: rein-zurueck 280ms cubic-bezier(.22, 1, .36, 1); }
   #app.rein-auf { animation: rein-auf 320ms ease-out; }
 
   /* Auflösung: Richtiges wird grün und hebt sich kurz, eine falsche Wahl wackelt, der Rest tritt zurück,
@@ -210,3 +210,17 @@ body { overflow-x: clip; }
     details[open]::details-content { block-size: auto; }
   }
 }
+
+/* Bildschirmwechsel wie bei iOS (View Transitions): vorwärts schiebt sich der neue Bildschirm von rechts über den
+   alten, der ein Drittel nach links weicht und dunkler wird; zurück umgekehrt, der obere zieht nach rechts ab */
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 380ms; animation-timing-function: cubic-bezier(.22, 1, .36, 1); animation-fill-mode: both; mix-blend-mode: normal; }
+  html[data-richtung="vor"]::view-transition-old(root) { animation-name: weicht-links; }
+  html[data-richtung="vor"]::view-transition-new(root) { animation-name: kommt-rechts; }
+  html[data-richtung="zurueck"]::view-transition-old(root) { animation-name: geht-rechts; z-index: 1; }
+  html[data-richtung="zurueck"]::view-transition-new(root) { animation-name: kommt-links; }
+}
+@keyframes kommt-rechts { from { transform: translateX(100%); } }
+@keyframes weicht-links { to { transform: translateX(-30%); opacity: .45; } }
+@keyframes geht-rechts { to { transform: translateX(100%); } }
+@keyframes kommt-links { from { transform: translateX(-30%); opacity: .45; } }

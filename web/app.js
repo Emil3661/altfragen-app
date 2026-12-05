@@ -6,7 +6,7 @@
   const M = Markdown;
   const D = Drive;
   const BEREICH = 'https://www.googleapis.com/auth/drive.file';
-  const VERSION = '1.17';
+  const VERSION = '1.18';
 
   // ---------- Ablage im Browser (IndexedDB) ----------
   // Schlüssel-Wert-Speicher: konfig, fragen:<fach>, fortschritt:<fach>. Größer als localStorage erlaubt.
@@ -145,19 +145,35 @@
     if (n < stapel.length) stapel.length = Math.max(1, n);
     const danach = nachZurueck;
     nachZurueck = null;
-    if (danach) danach(); else { richtung = 'zurueck'; zeichnen(); }
+    // Hat der Browser die Zurück-Geste schon selbst animiert (hasUAVisualTransition), keine zweite Animation
+    if (danach) danach(); else { richtung = e.hasUAVisualTransition ? 'still' : 'zurueck'; zeichnen(); }
   });
+  // Neu aufbauen. Wechselt der Bildschirm, gleitet er wie bei iOS: vorwärts schiebt sich der neue von rechts über den
+  // alten, der nach links ausweicht und dunkler wird, zurück umgekehrt. Das übernimmt der Browser (View Transitions,
+  // startViewTransition baut im nächsten Bild auf und blendet zwischen beiden Ständen über). Ohne diese Schnittstelle
+  // gleitet nur der neue Bildschirm kurz herein; beim Start, bei reduzierter Bewegung und mit bleiben gar nichts
   function zeichnen(bleiben = false) {
     const s = stapel[stapel.length - 1] || { name: 'start', param: {} };
     const y = window.scrollY;
-    app.replaceChildren();
-    const bild = BILDER[s.name] || BILDER.start;
-    app.append(...[].concat(bild(s.param)).filter(Boolean));
-    if (!bleiben) einblenden(richtung || 'vor');
+    const r = richtung || 'vor';
     richtung = null;
-    frisch = null;
-    window.scrollTo(0, bleiben ? y : 0);
+    const aufbauen = () => {
+      app.replaceChildren();
+      const bild = BILDER[s.name] || BILDER.start;
+      app.append(...[].concat(bild(s.param)).filter(Boolean));
+      frisch = null;
+      window.scrollTo(0, bleiben ? y : 0);
+    };
+    const ohne = bleiben || r === 'still' || r === 'auf' || bewegungAus();
+    if (ohne || !document.startViewTransition) {
+      aufbauen();
+      if (!bleiben && r !== 'still') einblenden(r);
+      return;
+    }
+    document.documentElement.dataset.richtung = r;
+    document.startViewTransition(aufbauen);
   }
+  const bewegungAus = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   // Klasse rein-<richtung> neu setzen; das Lesen von offsetWidth zwingt den Browser, den Stand ohne Klasse
   // einmal zu berechnen, sonst liefe die Animation beim zweiten Mal nicht neu an. Tipps gehen dabei nie verloren
   function einblenden(r) {
