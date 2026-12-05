@@ -169,6 +169,7 @@ FAECHER = {
         'lernskript': f'{_ALLG}/Allgemeinmedizin — Lernskript.md',
         'probeklausuren': [f'{_ALLG}/Allgemeinmedizin — Probeklausur 1.md',
                            f'{_ALLG}/Allgemeinmedizin — Probeklausur 2.md'],
+        'm2': f'{_ALLG}/Allgemeinmedizin — M2.json',
         'minuten': 60,
         'ordner': f'{FACHORDNER}/allg',
         'durchgang': '2027-06-19',
