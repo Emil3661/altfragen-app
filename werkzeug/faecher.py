@@ -179,6 +179,7 @@ FAECHER = {
         'lernskript': f'{_FRAUEN}/Frauenheilkunde — Lernskript.md',
         'probeklausuren': [f'{_FRAUEN}/Frauenheilkunde — Probeklausur 1.md',
                            f'{_FRAUEN}/Frauenheilkunde — Probeklausur 2.md'],
+        'm2': f'{_FRAUEN}/Frauenheilkunde — M2.json',
         'minuten': 75,
         'ordner': f'{FACHORDNER}/frauen',
         'durchgang': '2027-06-19',
