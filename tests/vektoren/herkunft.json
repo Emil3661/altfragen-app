@@ -1,0 +1,21 @@
+[
+  {"name": "Wintersemester kurz", "text": "16/17", "werte": [4034]},
+  {"name": "Sommersemester kurz", "text": "SS 24", "werte": [4049]},
+  {"name": "mehrere, jüngstes zuerst", "text": "22/23, SS 25, 19/20", "werte": [4051, 4046, 4040]},
+  {"name": "Zählung in Klammern", "text": "25/26 (2×), 21/22", "werte": [4052, 4044]},
+  {"name": "SS mit Zählung", "text": "SS 23 (3×)", "werte": [4047]},
+  {"name": "nur Jahr (mündliche Sammlung)", "text": "2013", "werte": [4026.5]},
+  {"name": "WS mit Kürzel", "text": "WS 25/26", "werte": [4052]},
+  {"name": "WiSe vierstellig", "text": "WiSe 2025/26", "werte": [4052]},
+  {"name": "beide vierstellig", "text": "2015/2016", "werte": [4032]},
+  {"name": "SoSe vierstellig", "text": "SoSe 2016", "werte": [4033]},
+  {"name": "SoSe kurz, ohne Leerzeichen", "text": "SoSe16", "werte": [4033]},
+  {"name": "Reihenfolge der Semester", "text": "SS 26, 25/26, SS 25", "werte": [4053, 4052, 4051]},
+  {"name": "vor 2000", "text": "99/00, SS 99", "werte": [4000, 3999]},
+  {"name": "Monat/Jahr ist kein Semester", "text": "11/2025", "werte": []},
+  {"name": "nicht aufeinanderfolgend", "text": "16/18", "werte": []},
+  {"name": "leer", "text": "", "werte": []},
+  {"name": "fehlt", "text": null, "werte": []},
+  {"name": "unlesbar neben lesbar", "text": "Altklausur, SS 22", "werte": [4045]},
+  {"name": "Semikolon und Zusatz", "text": "SS 21 Nachklausur; 20/21", "werte": [4043, 4042]}
+]

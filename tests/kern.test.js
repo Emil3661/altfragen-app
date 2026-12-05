@@ -415,3 +415,74 @@ test('Lernwünsche: Zusammenführen je ID, gelöscht gewinnt immer, sonst späte
   assert.deepStrictEqual(K.wuenscheListe(K.wuenscheZusammenfuehren(x, frueh)), K.wuenscheListe(K.wuenscheZusammenfuehren(frueh, x)));
   assert.ok(!K.wuenscheListe(K.wuenscheZusammenfuehren(x, frueh)).some(w => w.text === 'Säure-Base'));
 });
+
+// ---------- Marathon ----------
+for (const fall of lade('herkunft.json')) {
+  test(`herkunft: ${fall.name}`, () => {
+    assert.deepStrictEqual(K.herkunftSemester(fall.text), fall.werte);
+  });
+}
+
+// Kleines Fach: zwei Themen, Herkunft gemischt, ein M2-Fall, ein Bruchstück, eine Frage ohne lesbare Herkunft
+function marathonDaten() {
+  const q = (id, herkunft, mal, extra = {}) => ({ id, nr: Number(id.split('Q')[1]), typ: 'positiv', mal, herkunft,
+    stamm: id, optionen: [{ t: 'ja', richtig: true }, { t: 'nein', richtig: false }], ...extra });
+  return { fach: 'm', plan: 'rang', themen: [
+    { rang: 1, titel: 'Eins', fragen: [q('1.Q01', '19/20', 1), q('1.Q02', 'SS 26', 1), q('1.Q03', '', 1),
+      q('1.Q04', 'SS 26', 1, { typ: 'fragment', optionen: [] }), q('1.M01', null, 0, { m2fall: true })] },
+    { rang: 2, titel: 'Zwei', fragen: [q('2.Q01', 'SS 26, 25/26', 3), q('2.Q02', '25/26 (2×)', 2), q('2.Q03', 'SS 26', 1)] },
+  ] };
+}
+const antwort = (id, zeit, wahl = ['ja']) => ({ id: `${id}@${zeit}`, zeit, wahl, unsicher: false, falsch: false, geloescht: null });
+
+test('Marathon: jüngste Klausur zuerst, darin häufiger gefragte, dann Plan; ohne Herkunft am Ende; ohne M2-Fälle und Bruchstücke', () => {
+  const m = K.marathon(marathonDaten(), K.leererFortschritt('m'));
+  assert.deepStrictEqual(m.liste.map(x => x.frage.id), ['2.Q01', '1.Q02', '2.Q03', '2.Q02', '1.Q01', '1.Q03']);
+  assert.deepStrictEqual([m.runde, m.gesamt, m.erledigt, m.ohneHerkunft], [1, 6, 0, 1]);
+  assert.deepStrictEqual(m.offen.map(x => x.frage.id), m.liste.map(x => x.frage.id));
+});
+
+test('Marathon: Stelle aus dem Lernstand, auch Antworten aus dem Thema zählen, zurückgenommene nicht', () => {
+  const f = K.leererFortschritt('m');
+  f.versuche['2.Q01'] = [antwort('2.Q01', '2026-12-01T10:00:00Z')];
+  f.versuche['2.Q02'] = [antwort('2.Q02', '2026-12-01T11:00:00Z', ['nein'])];
+  f.versuche['1.Q02'] = [{ ...antwort('1.Q02', '2026-12-01T12:00:00Z'), geloescht: '2026-12-01T12:01:00Z' }];
+  const m = K.marathon(marathonDaten(), f);
+  assert.deepStrictEqual(m.offen.map(x => x.frage.id), ['1.Q02', '2.Q03', '1.Q01', '1.Q03']);
+  assert.deepStrictEqual([m.runde, m.erledigt], [1, 2]);
+});
+
+test('Marathon: sind alle gekreuzt, beginnt Runde 2 ab der letzten ersten Antwort', () => {
+  const f = K.leererFortschritt('m');
+  const ids = ['2.Q01', '1.Q02', '2.Q03', '2.Q02', '1.Q01', '1.Q03'];
+  ids.forEach((id, k) => { f.versuche[id] = [antwort(id, `2026-12-0${k + 1}T10:00:00Z`)]; });
+  // 2.Q02 wurde nach dem Ende von Runde 1 noch einmal geübt (etwa in ✗): in Runde 2 schon gekreuzt
+  f.versuche['2.Q02'].push(antwort('2.Q02', '2026-12-08T10:00:00Z'));
+  const m = K.marathon(marathonDaten(), f);
+  assert.deepStrictEqual([m.runde, m.erledigt], [2, 1]);
+  assert.deepStrictEqual(m.offen.map(x => x.frage.id), ['2.Q01', '1.Q02', '2.Q03', '1.Q01', '1.Q03']);
+});
+
+// Alle echten Fragendateien, nur lokal: build/ liegt nicht im Repo. Jede Frage, die zählt, hat eine lesbare Herkunft
+// oder wird gemeldet, und die Reihenfolge ist absteigend nach Semester und Häufigkeit
+const BUILD = path.join(__dirname, '..', 'build');
+const echte = fs.existsSync(BUILD) ? fs.readdirSync(BUILD).filter(n => /^fragen-.*\.json$/.test(n)) : [];
+test('Marathon: echte Fragendateien', { skip: echte.length ? false : 'build/ fehlt' }, () => {
+  for (const n of echte) {
+    const d = JSON.parse(fs.readFileSync(path.join(BUILD, n), 'utf8'));
+    const m = K.marathon(d, K.leererFortschritt(d.fach));
+    const zaehlen = d.themen.flatMap(t => t.fragen).filter(K.zaehlt).length;
+    assert.strictEqual(m.gesamt, zaehlen, n);
+    const unlesbar = m.liste.filter(x => x.neueste === null).map(x => `${x.frage.id}: ${x.frage.herkunft}`);
+    assert.deepStrictEqual(unlesbar, [], `${n}: Herkunft nicht lesbar`);
+    // Jeder Teil der Herkunft ergibt genau ein Semester: nichts wird still überlesen
+    for (const x of m.liste) {
+      const teile = String(x.frage.herkunft).split(/[,;]/).length;
+      assert.strictEqual(K.herkunftSemester(x.frage.herkunft).length, teile, `${n} ${x.frage.id}: ${x.frage.herkunft}`);
+    }
+    for (let k = 1; k < m.liste.length; k++) {
+      const [a, b] = [m.liste[k - 1], m.liste[k]];
+      assert.ok(a.neueste > b.neueste || (a.neueste === b.neueste && a.mal >= b.mal), `${n}: ${a.frage.id} vor ${b.frage.id}`);
+    }
+  }
+});

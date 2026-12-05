@@ -6,7 +6,7 @@
   const M = Markdown;
   const D = Drive;
   const BEREICH = 'https://www.googleapis.com/auth/drive.file';
-  const VERSION = '1.15';
+  const VERSION = '1.16';
 
   // ---------- Ablage im Browser (IndexedDB) ----------
   // Schlüssel-Wert-Speicher: konfig, fragen:<fach>, fortschritt:<fach>. Größer als localStorage erlaubt.
@@ -509,8 +509,15 @@
     pk.append(el('p', { class: 'unter klein', text: tp.offen ? `Erster Durchgang bis ${datum(tp.ziel)}: ${tp.offen} Fragen offen, etwa ${tp.proTag} pro Tag` : `Erster Durchgang vollständig` }));
     teile.push(pk);
 
-    // Themen als großes Feld, darunter Probeklausur und Ranking nebeneinander
+    // Themen als großes Feld, darunter Marathon (alle Altfragen am Stück, rechts gekreuzt von allen),
+    // dann Probeklausur und Ranking nebeneinander
     teile.push(knopf('Themen', () => zeige('themen'), 'gross'));
+    const ma = K.marathon(d, f);
+    if (ma.gesamt) {
+      teile.push(el('button', { class: 'knopf marathon', onclick: marathonStarten, 'aria-label': `Marathon, ${ma.erledigt} von ${ma.gesamt} gekreuzt` },
+        el('span', { text: 'Marathon' }),
+        el('span', { class: 'marathon-stand', text: (ma.runde > 1 ? `Runde ${ma.runde} · ` : '') + `${ma.erledigt}/${ma.gesamt}` })));
+    }
     teile.push(el('div', { class: 'raster' },
       knopf('Probeklausur', () => zeige('probe-wahl')),
       knopf('Ranking', () => zeige('ranking'))));
@@ -892,9 +899,19 @@
     return s.filter(x => x.thema.rang === t.rang);
   }
 
-  function rundeStarten(art, liste, pos = 0, rang = null, probe = null) {
+  // Marathon: die in dieser Runde noch nicht gekreuzten Fragen des Fachs in Marathon-Reihenfolge (K.marathon).
+  // Die Stelle ergibt sich aus dem Lernstand, deshalb geht es nach jeder Pause bei der ersten offenen weiter.
+  // Optionen wie im Thema in der Reihenfolge des Lernskripts, ab Runde 2 neu gemischt
+  function marathonStarten() {
+    const ma = K.marathon(fach().daten, fach().fortschritt);
+    rundeStarten('marathon', ma.offen.map(x => x.frage.id), 0, null, null,
+      { runde: ma.runde, erledigt: ma.erledigt, gesamt: ma.gesamt, ohneHerkunft: ma.ohneHerkunft });
+  }
+
+  function rundeStarten(art, liste, pos = 0, rang = null, probe = null, marathon = null) {
     if (!liste.length) return;
-    runde = { art, liste, pos, rang, versuch: {}, auswahl: {}, aufgedeckt: {}, samen: {}, mischen: art !== 'thema', probe };
+    const mischen = art === 'marathon' ? marathon.runde > 1 : art !== 'thema';
+    runde = { art, liste, pos, rang, versuch: {}, auswahl: {}, aufgedeckt: {}, samen: {}, mischen, probe, marathon };
     // Runde eines Themas, etwa von der Startseite aus: Das Thema kommt ungezeichnet in den Verlauf darunter,
     // damit ‹ und die Zurück-Geste des Handys aus den Fragen direkt dorthin führen
     const oben = stapel[stapel.length - 1];
@@ -942,7 +959,9 @@
     const v = vid ? (f.versuche[id] || []).find(x => x.id === vid && !x.geloescht) : null;
     const probe = !!runde.probe;
     const teile = [];
-    const kopfText = probe ? `${runde.probe.name} · ${runde.pos + 1} von ${runde.liste.length}` : `${t.rang} · Frage ${q.nr}` + (runde.art === 'thema' ? ` von ${t.fragen.length}` : ` · ${runde.pos + 1}/${runde.liste.length}`);
+    // Im Marathon zählt die Stelle über das ganze Fach: vorher gekreuzte plus Stelle in dieser Runde
+    const stelle = runde.marathon ? ` · ${runde.marathon.erledigt + runde.pos + 1}/${runde.marathon.gesamt}` : ` · ${runde.pos + 1}/${runde.liste.length}`;
+    const kopfText = probe ? `${runde.probe.name} · ${runde.pos + 1} von ${runde.liste.length}` : `${t.rang} · Frage ${q.nr}` + (runde.art === 'thema' ? ` von ${t.fragen.length}` : stelle);
     teile.push(el('div', { class: 'kopf' }, el('button', { class: 'zurueck', onclick: rundeVerlassen, 'aria-label': 'Runde verlassen', text: '‹' }),
       el('div', { class: 'kopf-text' }, el('div', { class: 'marke', text: kopfText }), probe ? null : el('div', { class: 'unter klein0', text: t.titel })),
       sternKnopf(id)));
@@ -1168,6 +1187,17 @@
     }
     teile.push(el('p', { text: `${n} beantwortet · ${zahl.richtig} richtig · ${zahl.falsch} falsch` + (sterne ? ` · ${sterne} mit Stern` : '') }));
     if (runde.probe) teile.push(knopf('Lösungen ansehen', () => { runde.pos = 0; zeige('frage', {}, true); }));
+    // Marathon: Stand über das ganze Fach. Übersprungene bleiben offen und lassen sich gleich nachholen.
+    // Fragen ohne lesbare Herkunft standen am Ende, ihre Zahl steht hier
+    let nochOffen = false;
+    if (runde.marathon) {
+      const ma = K.marathon(fa.daten, fa.fortschritt);
+      const durch = ma.runde > runde.marathon.runde;
+      nochOffen = !durch;
+      teile.push(el('p', { class: 'unter', text: durch ? `Marathon: alle ${ma.gesamt} Fragen gekreuzt` : `Marathon: ${ma.erledigt} von ${ma.gesamt} gekreuzt, ${ma.offen.length} offen` }));
+      if (runde.marathon.ohneHerkunft) teile.push(el('p', { class: 'unter klein', text: `${runde.marathon.ohneHerkunft} Fragen ohne lesbare Herkunft standen am Ende` }));
+      if (!durch) teile.push(knopf('Offene kreuzen', () => { runde = null; zurueckAuf(1, marathonStarten); }, 'haupt'));
+    }
     const rang = runde.rang;
     // Zurück über den Browserverlauf, damit die Zurück-Geste danach nicht ins Leere läuft
     if (rang) {
@@ -1177,7 +1207,7 @@
         if (i >= 0) zurueckAuf(i + 1); else zurueckAuf(1, () => zeige('thema', { rang }));
       }, 'haupt'));
     }
-    teile.push(knopf('Zur Startseite', () => { runde = null; zurueckAuf(1); }, rang ? '' : 'haupt'));
+    teile.push(knopf('Zur Startseite', () => { runde = null; zurueckAuf(1); }, rang || nochOffen ? '' : 'haupt'));
     teile.push(statusZeile());
     return teile;
   }

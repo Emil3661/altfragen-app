@@ -548,6 +548,66 @@ const Kern = (() => {
     return aus.sort(nachUebung);
   }
 
+  // ---------- Marathon: alle Altfragen am Stück ----------
+  // Herkunft lesen, etwa "SS 24, 23/24 (2×), 2013". Raus: ein Wert je lesbarem Semester, jüngstes zuerst; unlesbare
+  // Teile fallen weg. Wert = 2 × Jahr der Klausur, Wintersemester + 0 (Klausur im Februar), Sommersemester + 1 (Juli),
+  // nur ein Jahr + 0,5. So gilt SS 25 < WS 25/26 < SS 26. Zweistellige Jahre ab 80 sind 19xx
+  function jahr(s) {
+    const n = Number(s);
+    return s.length === 4 ? n : (n >= 80 ? 1900 + n : 2000 + n);
+  }
+  function herkunftSemester(text) {
+    const werte = [];
+    for (const roh of String(text || '').split(/[,;]/)) {
+      // Zählung "(2×)" und anderes in Klammern weg, dann Semester am Anfang des Teils
+      const s = roh.replace(/\([^)]*\)/g, ' ').trim();
+      let m = /^(?:(?:WS|WiSe|Wintersemester)\.?\s*)?(\d{2}|\d{4})\s*\/\s*(\d{2}|\d{4})(?!\d)/i.exec(s);
+      if (m) {
+        const [a, b] = [jahr(m[1]), jahr(m[2])];
+        // Nur aufeinanderfolgende Jahre: "11/2025" (Monat/Jahr) ist kein Wintersemester
+        if (b === a + 1) werte.push(2 * b);
+        continue;
+      }
+      m = /^(?:SS|SoSe|Sommersemester)\.?\s*(\d{2}|\d{4})(?!\d)/i.exec(s);
+      if (m) { werte.push(2 * jahr(m[1]) + 1); continue; }
+      m = /^(\d{4})(?![\d/])/.exec(s);
+      if (m) werte.push(2 * jahr(m[1]) + 0.5);
+    }
+    return werte.filter(w => w >= 2 * 1980 && w <= 2 * 2100).sort((a, b) => b - a);
+  }
+
+  // Alle Fragen, die zählen (keine Bruchstücke, keine M2-Fälle), in Marathon-Reihenfolge: jüngste Klausur zuerst,
+  // darin die häufiger gefragten (mal), dann Plan-Reihenfolge; ohne lesbare Herkunft ans Ende.
+  // Runden: In Runde 1 ist eine Frage gekreuzt, sobald sie beantwortet ist. Sind alle gekreuzt, beginnt Runde 2 mit
+  // der Zeit, zu der die letzte davon gekreuzt wurde; dann zählen nur Antworten danach. So ergibt sich die Stelle
+  // allein aus dem Lernstand, auf jedem Gerät gleich.
+  // Raus: {liste, offen (in der Runde noch nicht gekreuzt, in Reihenfolge), runde, gesamt, erledigt, ohneHerkunft},
+  // Einträge {frage, thema, neueste (Wert aus herkunftSemester oder null), mal}
+  function marathon(daten, f) {
+    const liste = [];
+    planListe(daten).forEach((p, pos) => p.thema.fragen.forEach((q, i) => {
+      if (!zaehlt(q)) return;
+      const sem = herkunftSemester(q.herkunft);
+      liste.push({ frage: q, thema: p.thema, neueste: sem.length ? sem[0] : null, mal: Number(q.mal) || 0, pos, i });
+    }));
+    // (a === null) - (b === null): Fragen ohne Herkunft nach hinten; true - false = 1. Jeder Vergleich, der 0 ergibt,
+    // gibt mit || an den nächsten weiter
+    liste.sort((a, b) => ((a.neueste === null) - (b.neueste === null)) || (b.neueste - a.neueste) || (b.mal - a.mal)
+      || (a.pos - b.pos) || (a.i - b.i));
+    // Zeiten der Antworten mit Ergebnis je Frage, aufsteigend; erste Antwort nach der Grenze der Runde
+    const zeiten = liste.map(x => ergebnisse(x.frage, f.versuche[x.frage.id]).map(r => Date.parse(r.v.zeit)));
+    const nach = (z, grenze) => z.find(t => t > grenze);
+    let grenze = -Infinity;
+    let runde = 1;
+    while (liste.length && zeiten.every(z => nach(z, grenze) !== undefined)) {
+      grenze = Math.max(...zeiten.map(z => nach(z, grenze)));
+      runde += 1;
+    }
+    const offen = liste.filter((x, k) => nach(zeiten[k], grenze) === undefined);
+    return { liste, offen, runde, gesamt: liste.length, erledigt: liste.length - offen.length,
+      ohneHerkunft: liste.filter(x => x.neueste === null).length };
+  }
+
   // ---------- Themenranking ----------
   // Rein: Fragendaten, Fortschritt. Raus: eine Zeile je Thema nach Rang mit erwarteten Fragen, kumuliertem Anteil
   // und Trend aus "meta" sowie dem Haken (Schritt "ranking"). Fehlt "kumuliert" in meta, wird er aus den
@@ -663,7 +723,7 @@ const Kern = (() => {
     beantwortet, zaehlt, falschZahl, tagVon, plusTage, tageZwischen, gueltige, letzterVersuch, leererFortschritt,
     vervollstaendigen, zusammenfuehren, abgleichen, sollZustand, versuchBuchen, versuchAendern, versuchZuruecknehmen,
     schrittSetzen, schrittWert, sternAn, sternSetzen, planListe, themaStand, naechstesThema, tempo, mischen,
-    falschSammlung, markiertSammlung, rankingZeilen, semesterVon, faecherGruppen, huntWochen, leererHunt,
+    falschSammlung, markiertSammlung, herkunftSemester, marathon, rankingZeilen, semesterVon, faecherGruppen, huntWochen, leererHunt,
     wuenscheZusammenfuehren, wuenscheListe,
   };
 })();

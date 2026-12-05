@@ -189,6 +189,16 @@ Je Frage: Zahl der nicht gelöschten Versuche mit Ergebnis `falsch`, ob der letz
 - **Markiert**: genau die Fragen mit Stern. Reihenfolge: nie geübte zuerst, dann `zuletzt` aufsteigend, bei Gleichstand Plan-Reihenfolge
 - Eine Frage kann in beiden stehen. Die App zeigt beide als Zahl (✗ N, ☆ N); antippen startet eine Runde mit den ersten Einträgen. Im Thema dieselben Sammlungen, beschränkt auf das Thema, in Reihenfolge des Themas
 
+## Marathon
+
+Alle Fragen des Fachs am Stück, ohne Themen (`marathon` in `kern.js`, nur in der App).
+
+- Fragen: die, für die `zaehlt` gilt, also keine Bruchstücke und keine `m2fall`
+- Reihenfolge: jüngstes Semester aus `herkunft` zuerst, darin höheres `mal`, dann Plan-Reihenfolge. Ohne lesbare Herkunft ans Ende, ihre Zahl steht im Abschluss der Runde
+- `herkunft` lesen (`herkunftSemester`): Teile durch Komma oder Semikolon getrennt, Klammern wie `(2×)` fallen weg. Wintersemester `16/17`, `WS 16/17`, `WiSe 2016/17` (Jahre müssen aufeinander folgen, `11/2025` ist keins), Sommersemester `SS 17`, `SoSe 2017`, Jahr allein `2013`. Zeitfolge SS 25 < WS 25/26 < SS 26, ein Jahr allein zwischen WS und SS dieses Jahres
+- Runden: In Runde 1 ist eine Frage gekreuzt, sobald sie beantwortet ist, auch im Thema. Sind alle gekreuzt, beginnt Runde 2 ab der Zeit, zu der die letzte davon gekreuzt wurde, und zählt nur Antworten danach. Die Stelle folgt so aus dem Lernstand, ohne eigenes Feld im Fortschritt, und ist auf jedem Gerät gleich
+- Antworten sind gewöhnliche Versuche (`quelle: app`). Optionen in Runde 1 wie im Lernskript, ab Runde 2 gemischt
+
 ## Abgleich App ↔ Lernskript
 
 Für jede beantwortbare Frage, mit `basis` und `ueberschrieben` aus `md`:

@@ -10,7 +10,7 @@ Das Repo enthält nur Code. Fragen und Lernstand liegen auf Google Drive und wer
 |---|---|
 | `web/` | Die App, ohne Build-Schritt: `kern.js` (Logik), `markdown.js`, `drive.js` (Anmeldung, Drive), `app.js` (Bildschirme), `sw.js` (offline) |
 | `werkzeug/` | Python: `bauen.py` erzeugt die Fragendatei aus den Rohdaten und prüft sie gegen das Lernskript, `veroeffentlichen.py` legt die App-Dateien auf Drive an, `auswerten.py` wertet den Lernstand aus |
-| `tests/` | `node --test tests/*.test.js` und `python -m unittest discover -s tests`, beide gegen dieselben Testvektoren in `tests/vektoren/` |
+| `tests/` | `node --test tests/*.test.js` und `python -m unittest discover -s tests`, beide gegen dieselben Testvektoren in `tests/vektoren/`. Vor jeder Veröffentlichung lokal `python tests/pruefstand.py`: klickt die App mit Playwright in Handy- und Laptopgröße durch, mit einer Drive-Attrappe |
 | `FORMAT.md` | Datenformate und Regeln für Abgleich, Stern und Sammlungen |
 
 ## Zugriff

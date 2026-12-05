@@ -145,3 +145,6 @@ p { margin: 0; }
 .weg { flex: none; width: 40px; height: 40px; border: 0; background: none; color: var(--leise); font-size: 20px; cursor: pointer; }
 /* Langer Fachname neben Hunt und Zahnrad: abgeschnitten statt über den Rand */
 .fachwahl > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Marathon unter den Themen: Name links, gekreuzt von allen rechts */
+.knopf.marathon { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 650; }
+.marathon-stand { color: var(--leise); font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; }
