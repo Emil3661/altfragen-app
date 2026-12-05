@@ -131,6 +131,7 @@ FAECHER = {
         'plan': 'rang',
         'lernskript': f'{_DERMA}/Dermatologie — Lernskript.md',
         'probeklausuren': [f'{_DERMA}/Dermatologie — Probeklausur 1.md', f'{_DERMA}/Dermatologie — Probeklausur 2.md'],
+        'm2': f'{_DERMA}/Dermatologie — M2.json',
         'minuten': 60,
         'ordner': f'{FACHORDNER}/derma',
         'durchgang': '2027-07-03',
