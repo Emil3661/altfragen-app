@@ -1,7 +1,7 @@
 {
  "format": 1,
- "stand": "2026-11-29",
- "routine": "Jeden Morgen zuerst ein Block, 90 min Untergrenze, in Pomodoros mit Forest. Ab Mo 07.12. ist das Innere, an freien Tagen kommt ein zweiter Block für das Fach daneben",
+ "stand": "2026-12-05",
+ "routine": "Jeden Morgen zuerst ein Block, 90 min Untergrenze, in Pomodoros. Ab Mo 07.12. ist das Innere, an freien Tagen kommt ein zweiter Block für das Fach daneben",
  "wochen": [
   {"fach": "mibi", "bis": "2026-11-29", "themen": [37, 27, 14, 15, 28], "extra": ["Fall: HIV-Erstdiagnose"]},
   {"fach": "mibi", "bis": "2026-12-06", "themen": [19, 20, 21, 22, 24, 25, 29, 30, 33, 38], "extra": ["Fall: Meningitis bei einer Studentin"]},
@@ -51,5 +51,5 @@
   "lernplan.net beim Lernen offen",
   {"text": "IMPP-Beispielaufgaben F25, H25, F26 lesen, je rund 32 Fragen, nur von Hand", "link": "https://www.impp.de/pruefungen/medizin/beispielaufgaben"}
  ],
- "wuensche": []
+ "wuensche": ["Notfälle sicher führen: ABCDE so gut, dass es im Zug oder auf der Straße sitzt. Einstieg mit Kinderheilkunde Sa 12.12., dann Erwachsene"]
 }
