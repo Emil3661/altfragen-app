@@ -463,40 +463,6 @@ test('Marathon: sind alle gekreuzt, beginnt Runde 2 ab der letzten ersten Antwor
   assert.deepStrictEqual(m.offen.map(x => x.frage.id), ['2.Q01', '1.Q02', '2.Q03', '1.Q01', '1.Q03']);
 });
 
-test('Lerntag: endet um 4 Uhr Berliner Zeit, Winter und Sommer', () => {
-  assert.strictEqual(K.lerntag('2026-12-07T02:59:00Z'), '2026-12-06');
-  assert.strictEqual(K.lerntag('2026-12-07T03:00:00Z'), '2026-12-07');
-  assert.strictEqual(K.lerntag('2026-07-01T01:59:00Z'), '2026-06-30');
-  assert.strictEqual(K.lerntag('2026-07-01T02:00:00Z'), '2026-07-01');
-});
-
-test('Heute falsch: jede Frage mit falscher Antwort am Lerntag, auch später richtig; zurückgenommene und andere Tage nicht', () => {
-  const f = K.leererFortschritt('m');
-  // falsch, danach richtig: bleibt drin
-  f.versuche['2.Q01'] = [antwort('2.Q01', '2026-12-06T09:00:00Z', ['nein']), antwort('2.Q01', '2026-12-06T10:00:00Z')];
-  // Vortag, 23:30 in Berlin
-  f.versuche['1.Q01'] = [antwort('1.Q01', '2026-12-05T22:30:00Z', ['nein'])];
-  // 2:30 in Berlin nach Mitternacht: zählt noch zum Lerntag davor
-  f.versuche['1.Q02'] = [antwort('1.Q02', '2026-12-07T01:30:00Z', ['nein'])];
-  f.versuche['2.Q02'] = [{ ...antwort('2.Q02', '2026-12-06T08:00:00Z', ['nein']), geloescht: '2026-12-06T08:01:00Z' }];
-  f.versuche['2.Q03'] = [antwort('2.Q03', '2026-12-06T11:00:00Z')];
-  // M2-Fall: in den Sammlungen wie jede Frage
-  f.versuche['1.M01'] = [antwort('1.M01', '2026-12-06T12:00:00Z', ['nein'])];
-  const h = K.heuteFalsch(marathonDaten(), f, '2026-12-06');
-  assert.deepStrictEqual(h.map(x => x.frage.id), ['2.Q01', '1.M01', '1.Q02']);
-  assert.deepStrictEqual(h.map(x => x.zuletztFalsch), [false, true, true]);
-  assert.deepStrictEqual(K.heuteFalsch(marathonDaten(), f, '2026-12-05').map(x => x.frage.id), ['1.Q01']);
-});
-
-test('Ringe: gekreuzt und richtig nach letzter Antwort, ohne M2-Fälle und Bruchstücke', () => {
-  const f = K.leererFortschritt('m');
-  f.versuche['2.Q01'] = [antwort('2.Q01', '2026-12-01T10:00:00Z')];
-  f.versuche['2.Q02'] = [antwort('2.Q02', '2026-12-01T11:00:00Z'), antwort('2.Q02', '2026-12-01T12:00:00Z', ['nein'])];
-  f.versuche['1.Q02'] = [{ ...antwort('1.Q02', '2026-12-01T12:00:00Z'), geloescht: '2026-12-01T12:01:00Z' }];
-  f.versuche['1.M01'] = [antwort('1.M01', '2026-12-01T13:00:00Z')];
-  assert.deepStrictEqual(K.ringe(marathonDaten(), f), { gesamt: 6, gekreuzt: 2, richtig: 1 });
-});
-
 // Alle echten Fragendateien, nur lokal: build/ liegt nicht im Repo. Jede Frage, die zählt, hat eine lesbare Herkunft
 // oder wird gemeldet, und die Reihenfolge ist absteigend nach Semester und Häufigkeit
 const BUILD = path.join(__dirname, '..', 'build');

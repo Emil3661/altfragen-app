@@ -8,15 +8,13 @@ Ablauf:
 1. Ältere Fassung im Handy-Browser: zwei Antworten, die nur im Gerät liegen (Drive gesperrt)
 2. Neue Fassung im selben Browser: Die Antworten müssen noch da sein und nach Drive gehen (Update ohne Verlust)
 3. Handy, dann Laptop: in allen Fächern Marathon, je eine richtige und eine falsche Antwort, Stern, Fortsetzen,
-   ✗-Runde, Heute falsch, alle Zahlen und Ringe der Startseite gegen die Lernlogik; am Handy Wischen und Doppeltipp;
-   Abgleich, Neuladen. Der Laptop muss die Antworten des
+   ✗-Runde, alle Zahlen der Startseite gegen die Lernlogik; Abgleich, Neuladen. Der Laptop muss die Antworten des
    Handys sehen und das Handy danach die des Laptops. Konsolenfehler und HTTP-Fehler zählen als Fehler.
 
 Nicht im CI (kein test_ im Namen): braucht Chrome, Playwright und die Drive-Dateien.
-Aufruf: python tests/pruefstand.py [--alt v1.19] [--sichtbar] [--nur mibi innere]
+Aufruf: python tests/pruefstand.py [--alt v1.15] [--sichtbar] [--nur mibi innere]
 """
 import argparse
-import base64
 import io
 import json
 import re
@@ -31,7 +29,6 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 
 REPO = Path(__file__).resolve().parent.parent
@@ -162,11 +159,6 @@ STAND_JS = """async fach => {
     Object.assign(aus, { erledigt: m.erledigt, gesamt: m.gesamt, runde: m.runde, ohneHerkunft: m.ohneHerkunft, offenZahl: m.offen.length,
       offen: m.offen.slice(0, 3).map(x => ({ id: x.frage.id, rang: x.thema.rang, nr: x.frage.nr, typ: x.frage.typ, optionen: x.frage.optionen.map(o => !!o.richtig) })) });
   }
-  if (Kern.ringe) {
-    aus.ringe = Kern.ringe(d, f);
-    aus.heute = Kern.heuteFalsch(d, f, Kern.lerntag(new Date().toISOString())).map(x => x.frage.id);
-    aus.sterne = Object.keys(f.sterne).filter(id => Kern.sternAn(f, id));
-  }
   return aus;
 }"""
 
@@ -277,17 +269,6 @@ def zahlen_pruefen(g, fach, wo):
     pruefe(f'{s["tempoOffen"]} Fragen offen' in unter or (not s['tempoOffen'] and 'vollständig' in unter),
            f'{g.name} {wo}: „{unter}“ passt nicht zu {s["tempoOffen"]} offen')
     pruefe(p.locator('.karte h2', has_text='Weiter im Plan').count() == 1, f'{g.name} {wo}: Weiter im Plan fehlt')
-    r = s['ringe']
-    ring = f'{r["gekreuzt"]} von {r["gesamt"]} Altfragen gekreuzt, {r["richtig"]} richtig'
-    ist = p.locator('.ringe').get_attribute('aria-label')
-    pruefe(ist == ring, f'{g.name} {wo}: Ringe „{ist}“, erwartet „{ring}“')
-    # Heute falsch nur, wenn es heute falsche gibt, mit ihrer Zahl
-    knopf = p.locator('button.heute')
-    if s['heute']:
-        pruefe(knopf.count() == 1 and knopf.get_attribute('aria-label') == f'Heute falsch: {len(s["heute"])}',
-               f'{g.name} {wo}: Heute falsch fehlt oder zählt falsch ({len(s["heute"])})')
-    else:
-        pruefe(knopf.count() == 0, f'{g.name} {wo}: Heute falsch ohne falsche Antworten')
     return s
 
 
@@ -318,9 +299,6 @@ def marathon_fach(g, fach, name):
     p.click('.kopf .zurueck')
     g.start()
     pruefe('zurueck' in richtung(), f'{g.name} {wo}: ‹ ohne Übergang zurück')
-    # Die Ringe laufen vom Stand vor der Runde zum neuen
-    lauf = p.evaluate("[...document.querySelectorAll('.ringe .bogen')].some(b => b.getAnimations().length > 0)")
-    pruefe(lauf, f'{g.name} {wo}: Ringe ohne Bewegung nach der Runde')
     s1 = zahlen_pruefen(g, fach, wo + ' danach')
     pruefe(s1['erledigt'] == s0['erledigt'] + 2, f'{g.name} {wo}: gekreuzt {s0["erledigt"]} → {s1["erledigt"]}')
     pruefe(s0['offen'][1]['id'] in s1['falsch'], f'{g.name} {wo}: falsche Antwort fehlt in ✗')
@@ -336,144 +314,7 @@ def marathon_fach(g, fach, name):
     p.wait_for_selector('.kopf .marke')
     p.click('.kopf .zurueck')
     g.start()
-    # Heute falsch: die falsche Antwort von eben ist dabei, die Runde umfasst alle, eine Antwort zählt wie im Thema
-    # und nimmt keine Frage heraus
-    pruefe(s0['offen'][1]['id'] in s1['heute'], f'{g.name} {wo}: falsche Antwort fehlt in Heute falsch')
-    p.click('button.heute')
-    expect(p.locator('.kopf .marke')).to_contain_text(f' · 1/{len(s1["heute"])}', timeout=3000)
-    irgendwie_beantworten(g)
-    p.click('.kopf .zurueck')
-    g.start()
-    s2 = zahlen_pruefen(g, fach, wo + ' nach Heute falsch')
-    pruefe(len(s2['versuche']) == len(s1['versuche']) + 1, f'{g.name} {wo}: Antwort in Heute falsch nicht gebucht')
-    pruefe(set(s1['heute']) <= set(s2['heute']), f'{g.name} {wo}: Heute falsch hat Fragen verloren')
-    return s2
-
-
-def wischen(g, x0, y0, x1, y1, schritte=8, pause=0.012):
-    """Wischgeste mit dem Finger über die Chrome-Schnittstelle (CDP), wie echte Touch-Ereignisse."""
-    punkt = lambda k: [{'x': x0 + (x1 - x0) * k / schritte, 'y': y0 + (y1 - y0) * k / schritte}]
-    g.cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': punkt(0)})
-    for k in range(1, schritte + 1):
-        time.sleep(pause)
-        g.cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': punkt(k)})
-    g.cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
-
-
-# Meldet jeden abgebrochenen Bildschirmwechsel als Konsolenfehler; die App selbst übergeht den Abbruch still
-WACHE_JS = """() => {
-  if (!document.startViewTransition || document.startViewTransition.wache) return;
-  const o = document.startViewTransition.bind(document);
-  document.startViewTransition = cb => {
-    const t = o(cb);
-    const r = document.documentElement.dataset.richtung;
-    t.ready.catch(e => console.error('Bildschirmwechsel ' + r + ' abgebrochen: ' + e.message));
-    return t;
-  };
-  document.startViewTransition.wache = true;
-}"""
-
-
-def dunkle_spalten(png):
-    """Anteil der Spalten, die im Inhaltsbereich ganz dunkel sind: freie oder schwarze Flächen im Bild."""
-    b = Image.open(io.BytesIO(png)).convert('L')
-    a = b.crop((0, 60, b.width, min(b.height, 520)))
-    return sum(1 for x in range(a.width) if a.crop((x, 0, x + 1, a.height)).getextrema()[1] < 30) / a.width
-
-
-def aufnehmen(g, aktion):
-    """Jedes Bild, das der Browser während aktion zeichnet (Bildschirmaufzeichnung über CDP), als dunkle Spalten."""
-    bilder = []
-
-    def bild(e):
-        bilder.append(base64.b64decode(e['data']))
-        g.cdp.send('Page.screencastFrameAck', {'sessionId': e['sessionId']})
-    g.cdp.on('Page.screencastFrame', bild)
-    g.cdp.send('Page.startScreencast', {'format': 'png', 'everyNthFrame': 1})
-    g.page.wait_for_timeout(300)
-    aktion()
-    g.page.wait_for_timeout(900)
-    g.cdp.send('Page.stopScreencast')
-    g.cdp.remove_listener('Page.screencastFrame', bild)
-    return [dunkle_spalten(x) for x in bilder]
-
-
-def wischen_pruefen(g, fach, name):
-    """Handy, im Marathon: nach links nächste, nach rechts vorige Frage, an der ersten nur Gummiband; vom Rand aus,
-    langsam und kurz oder beim Scrollen nichts; Doppeltipp auf den Fragetext schaltet den Stern; kein Versuch dabei,
-    ein Tipp auf eine Option beantwortet weiterhin."""
-    p = g.page
-    g.cdp = g.ctx.new_cdp_session(p)
-    g.fach(name)
-    p.evaluate(WACHE_JS)
-    s = g.stand(fach)
-    p.click('button.marathon')
-    marke = p.locator('.kopf .marke')
-    stelle = lambda k: f' · {s["erledigt"] + k}/{s["gesamt"]}'
-    expect(marke).to_contain_text(stelle(1), timeout=3000)
-    b = p.viewport_size['width']
-    m, y = b / 2, 300
-    verschoben = lambda: p.evaluate("document.getElementById('app').style.transform")
-
-    def bleibt(wo):
-        time.sleep(0.6)
-        pruefe(stelle(1) in marke.inner_text(), f'{g.name}: {wo} hat die Frage gewechselt')
-        pruefe(verschoben() == '', f'{g.name}: nach {wo} nicht zurückgefedert')
-
-    wischen(g, m - 100, y, m + 150, y)
-    bleibt('Wischen vor die erste Frage')
-    wischen(g, m + 120, y, m - 120, y)
-    expect(marke).to_contain_text(stelle(2), timeout=3000)
-    wischen(g, m - 120, y, m + 120, y)
-    expect(marke).to_contain_text(stelle(1), timeout=3000)
-    # Kein schwarzes Zwischenbild: Der Streifen, den das Ziehen freilegt, ist höchstens so breit wie der Weg des
-    # Fingers, nach dem Loslassen deckt ihn sofort die neue Seite. Ein Übergang läuft in beide Richtungen
-    for wo, x0, x1, soll in (('nach links', m + 75, m - 75, 2), ('nach rechts', m - 75, m + 75, 1)):
-        werte = aufnehmen(g, lambda: wischen(g, x0, y, x1, y))
-        expect(marke).to_contain_text(stelle(soll), timeout=3000)
-        grenze = werte[0] + 150 / b + 0.05
-        pruefe(max(werte) <= grenze, f'{g.name}: Wischen {wo} mit dunklem Zwischenbild ({max(werte):.2f} > {grenze:.2f})')
-        pruefe(len(werte) >= 15, f'{g.name}: Wischen {wo} ohne Übergang ({len(werte)} Bilder)')
-        k = werte.index(max(werte))
-        danach = werte[min(k + 2, len(werte) - 1)]
-        pruefe(danach <= werte[0] + 0.05, f'{g.name}: Wischen {wo}, Streifen nach dem Loslassen nicht gleich bedeckt ({danach:.2f})')
-    wischen(g, b - 6, y, b - 260, y)
-    bleibt('Wischen vom rechten Rand')
-    wischen(g, m, y, m - 70, y, schritte=7, pause=0.05)
-    bleibt('kurzes langsames Ziehen')
-    # Doppeltipp auf den Fragetext: Stern um, noch einmal: zurück
-    box = p.locator('.stamm').bounding_box()
-    tx, ty = box['x'] + box['width'] / 2, box['y'] + min(10, box['height'] / 2)
-    vorher = p.locator('.stern').get_attribute('aria-pressed')
-    for soll in ('false' if vorher == 'true' else 'true', vorher):
-        p.touchscreen.tap(tx, ty)
-        p.touchscreen.tap(tx, ty)
-        try:
-            expect(p.locator('.stern')).to_have_attribute('aria-pressed', soll, timeout=2000)
-        except AssertionError:
-            pruefe(False, f'{g.name}: Doppeltipp hat den Stern nicht auf {soll} gestellt')
-        time.sleep(0.5)
-    # Senkrecht mit etwas Seitenbewegung: scrollt, wechselt nicht
-    wischen(g, m + 30, 800, m - 15, 250)
-    bleibt('senkrechtes Ziehen')
-    p.evaluate('window.scrollTo(0, 0)')
-    pruefe(len(g.stand(fach)['versuche']) == len(s['versuche']), f'{g.name}: Wischen oder Doppeltipp hat einen Versuch gebucht')
-    if p.locator('.wahl .option').count():
-        p.locator('.wahl .option').first.tap()
-        p.wait_for_selector('.urteil')
-        # Doppeltipp auch auf gelösten Optionen (deaktivierte Knöpfe)
-        time.sleep(0.5)
-        p.locator('.wahl .option').last.scroll_into_view_if_needed()
-        box = p.locator('.wahl .option').last.bounding_box()
-        vorher = p.locator('.stern').get_attribute('aria-pressed')
-        p.touchscreen.tap(box['x'] + 30, box['y'] + 15)
-        p.touchscreen.tap(box['x'] + 30, box['y'] + 15)
-        try:
-            expect(p.locator('.stern')).to_have_attribute('aria-pressed', 'false' if vorher == 'true' else 'true', timeout=2000)
-        except AssertionError:
-            pruefe(False, f'{g.name}: Doppeltipp auf gelöster Option ohne Wirkung')
-    p.click('.kopf .zurueck')
-    g.start()
+    return s1
 
 
 def irgendwie_beantworten(g):
@@ -568,7 +409,7 @@ def abgleichen(g, faecher, wo):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--alt', default='v1.19', help='Git-Tag der Fassung, die Emil gerade benutzt')
+    ap.add_argument('--alt', default='v1.15', help='Git-Tag der Fassung, die Emil gerade benutzt')
     ap.add_argument('--sichtbar', action='store_true')
     ap.add_argument('--nur', nargs='*', help='nur diese Fächer durchkreuzen (IDs), für schnelle Läufe')
     arg = ap.parse_args()
@@ -644,9 +485,6 @@ def main():
                 for f in kreuzen:
                     marathon_fach(g, f['id'], f['name'])
                     print(f'   {f["name"]} ok' if not FEHLER else f'   {f["name"]} ({len(FEHLER)} Fehler bisher)')
-                if art == 'handy':
-                    wischen_pruefen(g, kreuzen[0]['id'], kreuzen[0]['name'])
-                    print('   Wischen ok' if not FEHLER else f'   Wischen ({len(FEHLER)} Fehler bisher)')
                 g.fach('MiBi Teil 1')
                 g.page.click('button.marathon')
                 g.foto('frage')

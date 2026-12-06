@@ -188,8 +188,6 @@ Je Frage: Zahl der nicht gelöschten Versuche mit Ergebnis `falsch`, ob der letz
 - **Falsch**: jede Frage außer Bruchstücken mit mindestens einem falschen Versuch. Bleibt, auch wenn spätere Versuche richtig sind. Reihenfolge: zuerst die, deren letzter Versuch falsch war; darin und danach `zuletzt` aufsteigend (am längsten nicht geübte zuerst), bei Gleichstand Plan-Reihenfolge
 - **Markiert**: genau die Fragen mit Stern. Reihenfolge: nie geübte zuerst, dann `zuletzt` aufsteigend, bei Gleichstand Plan-Reihenfolge
 - Eine Frage kann in beiden stehen. Die App zeigt beide als Zahl (✗ N, ☆ N); antippen startet eine Runde mit den ersten Einträgen. Im Thema dieselben Sammlungen, beschränkt auf das Thema, in Reihenfolge des Themas
-- **Heute falsch**: jede Frage mit mindestens einem falschen Versuch am heutigen Lerntag, auch wenn ein späterer richtig war. Lerntag = Kalendertag in Europe/Berlin, der um 4 Uhr endet. Reihenfolge: erster falscher Versuch des Tages zuerst. Die Startseite zeigt den Knopf nur, wenn es solche Fragen gibt; die Runde umfasst alle
-- **Ringe** der Startseite: Anteil der Fragen, die zählen (`zaehlt`), außen beantwortet, innen mit richtigem letzten Versuch
 
 ## Marathon
 
