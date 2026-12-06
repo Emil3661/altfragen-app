@@ -175,8 +175,10 @@ html[data-bild="frage"], html[data-bild="frage"] body { touch-action: pan-y pinc
 /* Kein grauer Tipp-Blitz von Android, kein Markieren beim langen Drücken, kein Warten auf Doppeltipp */
 button, summary, a { -webkit-tap-highlight-color: transparent; }
 button { -webkit-user-select: none; user-select: none; touch-action: manipulation; }
-/* Ein Bildschirm, der seitlich hereingleitet, darf die Seite nicht kurz breiter machen */
-body { overflow-x: clip; }
+/* Ein Bildschirm, der seitlich hereingleitet oder beim Wischen verschoben ist, darf die Seite nicht breiter machen.
+   Der Rand am html sorgt dafür, dass body selbst abschneidet: Sonst zählt das Handy den Überstand mit, das Fenster
+   wächst kurz und Chrome bricht den Bildschirmwechsel ab */
+html, body { overflow-x: clip; }
 :focus-visible { outline: 2px solid var(--akzent); outline-offset: 2px; }
 @media (hover: hover) and (pointer: fine) {
   .knopf:not(:disabled):not(.haupt):not(.gut-knopf):not(.schlecht-knopf):hover, .balken:hover, .hunt-knopf:hover { border-color: #3a444d; }
@@ -244,6 +246,8 @@ body { overflow-x: clip; }
   html[data-richtung="vor"]::view-transition-new(root) { animation-name: kommt-rechts; }
   html[data-richtung="zurueck"]::view-transition-old(root) { animation-name: geht-rechts; z-index: 1; }
   html[data-richtung="zurueck"]::view-transition-new(root) { animation-name: kommt-links; }
+  /* Nach dem Wischen bewegt app.js beide Seiten selbst (wischAnimieren), hier deshalb keine Animation */
+  html[data-richtung="wisch"]::view-transition-old(root), html[data-richtung="wisch"]::view-transition-new(root) { animation: none; }
 }
 @keyframes kommt-rechts { from { transform: translateX(100%); } }
 @keyframes weicht-links { to { transform: translateX(-30%); opacity: .45; } }

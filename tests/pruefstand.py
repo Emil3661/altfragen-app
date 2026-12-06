@@ -13,9 +13,10 @@ Ablauf:
    Handys sehen und das Handy danach die des Laptops. Konsolenfehler und HTTP-Fehler zählen als Fehler.
 
 Nicht im CI (kein test_ im Namen): braucht Chrome, Playwright und die Drive-Dateien.
-Aufruf: python tests/pruefstand.py [--alt v1.18] [--sichtbar] [--nur mibi innere]
+Aufruf: python tests/pruefstand.py [--alt v1.19] [--sichtbar] [--nur mibi innere]
 """
 import argparse
+import base64
 import io
 import json
 import re
@@ -30,6 +31,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
+from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 
 REPO = Path(__file__).resolve().parent.parent
@@ -358,6 +360,44 @@ def wischen(g, x0, y0, x1, y1, schritte=8, pause=0.012):
     g.cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
 
 
+# Meldet jeden abgebrochenen Bildschirmwechsel als Konsolenfehler; die App selbst übergeht den Abbruch still
+WACHE_JS = """() => {
+  if (!document.startViewTransition || document.startViewTransition.wache) return;
+  const o = document.startViewTransition.bind(document);
+  document.startViewTransition = cb => {
+    const t = o(cb);
+    const r = document.documentElement.dataset.richtung;
+    t.ready.catch(e => console.error('Bildschirmwechsel ' + r + ' abgebrochen: ' + e.message));
+    return t;
+  };
+  document.startViewTransition.wache = true;
+}"""
+
+
+def dunkle_spalten(png):
+    """Anteil der Spalten, die im Inhaltsbereich ganz dunkel sind: freie oder schwarze Flächen im Bild."""
+    b = Image.open(io.BytesIO(png)).convert('L')
+    a = b.crop((0, 60, b.width, min(b.height, 520)))
+    return sum(1 for x in range(a.width) if a.crop((x, 0, x + 1, a.height)).getextrema()[1] < 30) / a.width
+
+
+def aufnehmen(g, aktion):
+    """Jedes Bild, das der Browser während aktion zeichnet (Bildschirmaufzeichnung über CDP), als dunkle Spalten."""
+    bilder = []
+
+    def bild(e):
+        bilder.append(base64.b64decode(e['data']))
+        g.cdp.send('Page.screencastFrameAck', {'sessionId': e['sessionId']})
+    g.cdp.on('Page.screencastFrame', bild)
+    g.cdp.send('Page.startScreencast', {'format': 'png', 'everyNthFrame': 1})
+    g.page.wait_for_timeout(300)
+    aktion()
+    g.page.wait_for_timeout(900)
+    g.cdp.send('Page.stopScreencast')
+    g.cdp.remove_listener('Page.screencastFrame', bild)
+    return [dunkle_spalten(x) for x in bilder]
+
+
 def wischen_pruefen(g, fach, name):
     """Handy, im Marathon: nach links nächste, nach rechts vorige Frage, an der ersten nur Gummiband; vom Rand aus,
     langsam und kurz oder beim Scrollen nichts; Doppeltipp auf den Fragetext schaltet den Stern; kein Versuch dabei,
@@ -365,6 +405,7 @@ def wischen_pruefen(g, fach, name):
     p = g.page
     g.cdp = g.ctx.new_cdp_session(p)
     g.fach(name)
+    p.evaluate(WACHE_JS)
     s = g.stand(fach)
     p.click('button.marathon')
     marke = p.locator('.kopf .marke')
@@ -385,6 +426,17 @@ def wischen_pruefen(g, fach, name):
     expect(marke).to_contain_text(stelle(2), timeout=3000)
     wischen(g, m - 120, y, m + 120, y)
     expect(marke).to_contain_text(stelle(1), timeout=3000)
+    # Kein schwarzes Zwischenbild: Der Streifen, den das Ziehen freilegt, ist höchstens so breit wie der Weg des
+    # Fingers, nach dem Loslassen deckt ihn sofort die neue Seite. Ein Übergang läuft in beide Richtungen
+    for wo, x0, x1, soll in (('nach links', m + 75, m - 75, 2), ('nach rechts', m - 75, m + 75, 1)):
+        werte = aufnehmen(g, lambda: wischen(g, x0, y, x1, y))
+        expect(marke).to_contain_text(stelle(soll), timeout=3000)
+        grenze = werte[0] + 150 / b + 0.05
+        pruefe(max(werte) <= grenze, f'{g.name}: Wischen {wo} mit dunklem Zwischenbild ({max(werte):.2f} > {grenze:.2f})')
+        pruefe(len(werte) >= 15, f'{g.name}: Wischen {wo} ohne Übergang ({len(werte)} Bilder)')
+        k = werte.index(max(werte))
+        danach = werte[min(k + 2, len(werte) - 1)]
+        pruefe(danach <= werte[0] + 0.05, f'{g.name}: Wischen {wo}, Streifen nach dem Loslassen nicht gleich bedeckt ({danach:.2f})')
     wischen(g, b - 6, y, b - 260, y)
     bleibt('Wischen vom rechten Rand')
     wischen(g, m, y, m - 70, y, schritte=7, pause=0.05)
@@ -516,7 +568,7 @@ def abgleichen(g, faecher, wo):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--alt', default='v1.18', help='Git-Tag der Fassung, die Emil gerade benutzt')
+    ap.add_argument('--alt', default='v1.19', help='Git-Tag der Fassung, die Emil gerade benutzt')
     ap.add_argument('--sichtbar', action='store_true')
     ap.add_argument('--nur', nargs='*', help='nur diese Fächer durchkreuzen (IDs), für schnelle Läufe')
     arg = ap.parse_args()

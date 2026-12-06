@@ -6,7 +6,7 @@
   const M = Markdown;
   const D = Drive;
   const BEREICH = 'https://www.googleapis.com/auth/drive.file';
-  const VERSION = '1.19';
+  const VERSION = '1.20';
 
   // ---------- Ablage im Browser (IndexedDB) ----------
   // Schlüssel-Wert-Speicher: konfig, fragen:<fach>, fortschritt:<fach>. Größer als localStorage erlaubt.
@@ -168,16 +168,36 @@
       frisch = null;
       window.scrollTo(0, bleiben ? y : 0);
     };
+    // Nach einem Wischen: wie weit gezogen, mit welchem Schwung, in welche Richtung (wischEnde aus loslassen)
+    const wisch = r === 'wisch' ? wischEnde : null;
+    wischEnde = null;
     const ohne = bleiben || r === 'still' || r === 'auf' || bewegungAus();
     if (ohne || !document.startViewTransition) {
       aufbauen();
-      if (!bleiben && r !== 'still') einblenden(r);
+      if (!bleiben && r !== 'still') einblenden(wisch ? (wisch.vor ? 'vor' : 'zurueck') : r);
       return;
     }
     document.documentElement.dataset.richtung = r;
     // Ändert sich mitten im Wechsel die Fenstergröße (Adressleiste, Scrollleiste), bricht der Browser nur die
     // Animation ab, der neue Bildschirm steht trotzdem; ready meldet das als Fehler, der hier nichts bedeutet
-    document.startViewTransition(aufbauen).ready.catch(() => {});
+    const t = document.startViewTransition(aufbauen);
+    t.ready.then(() => { if (wisch) wischAnimieren(wisch); }).catch(() => {});
+  }
+  // Abschluss eines Wischens wie ein Karussell: Die neue Seite hängt an der Kante der gezogenen und liegt über ihr,
+  // beide gleiten gemeinsam um den Rest der Breite weiter. So deckt die neue Seite den schwarzen Streifen, den das
+  // Ziehen freigelegt hat, statt dass die alte ihn über die neue schiebt. Dauer nach dem Schwung des Fingers,
+  // 180–320 ms. Die Bilder der alten und neuen Seite sind Pseudo-Elemente des Bildschirmwechsels (View Transitions),
+  // animate mit pseudoElement bewegt sie direkt
+  let wischEnde = null;
+  function wischAnimieren({ weg, schwung, vor }) {
+    const rest = Math.max(0, window.innerWidth - weg);
+    const dauer = Math.max(180, Math.min(320, rest / Math.max(schwung, 0.8)));
+    const art = { duration: dauer, easing: 'cubic-bezier(.22, 1, .36, 1)', fill: 'both' };
+    // vor = nach links gewischt: alte Seite nach links hinaus, neue von rechts; zurück gespiegelt
+    const s = vor ? -1 : 1;
+    const html = document.documentElement;
+    html.animate({ transform: ['none', `translateX(${s * rest}px)`] }, { ...art, pseudoElement: '::view-transition-old(root)' });
+    html.animate({ transform: [`translateX(${-s * rest}px)`, 'none'] }, { ...art, pseudoElement: '::view-transition-new(root)' });
   }
   const bewegungAus = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   // Klasse rein-<richtung> neu setzen; das Lesen von offsetWidth zwingt den Browser, den Stand ohne Klasse
@@ -1236,7 +1256,7 @@
     const id = runde.liste[runde.pos];
     const vid = runde.versuch[id];
     const leiste = el('div', { class: 'leiste unten' });
-    leiste.append(knopf('‹ Zurück', frageZurueck, 'leise' + (runde.pos > 0 ? '' : ' aus')));
+    leiste.append(knopf('‹ Zurück', () => frageZurueck(), 'leise' + (runde.pos > 0 ? '' : ' aus')));
     if (vid && (!runde.probe || runde.probe.abgegeben) && runde.art !== 'probe') {
       leiste.append(knopf('Antwort zurücknehmen', () => {
         K.versuchZuruecknehmen(fach().fortschritt, id, vid, jetzt());
@@ -1254,16 +1274,19 @@
     }, weiterFrei ? 'haupt' : ''));
     return leiste;
   }
-  // Eine Frage weiter oder zurück; der neue Bildschirm gleitet aus der Richtung herein
-  function frageVor() {
+  // Eine Frage weiter oder zurück; der neue Bildschirm gleitet aus der Richtung herein. Nach einem Wischen
+  // (wisch = {weg, schwung, vor}) setzt wischAnimieren die Bewegung des Fingers fort
+  function frageVor(wisch = null) {
     if (runde.pos >= runde.liste.length - 1) return;
     runde.pos += 1;
+    if (wisch) { richtung = 'wisch'; wischEnde = wisch; }
     zeige('frage', {}, true);
   }
-  function frageZurueck() {
+  function frageZurueck(wisch = null) {
     if (runde.pos <= 0) return;
     runde.pos -= 1;
-    richtung = 'zurueck';
+    richtung = wisch ? 'wisch' : 'zurueck';
+    wischEnde = wisch;
     zeige('frage', {}, true);
   }
 
@@ -1353,7 +1376,8 @@
     const v = a && b && b.t > a.t ? (b.x - a.x) / (b.t - a.t) : 0;
     const weit = Math.abs(w.dx) > window.innerWidth * 0.3 || (Math.abs(w.dx) > 40 && Math.abs(v) > 0.4 && Math.sign(v) === Math.sign(w.dx));
     if (weit && aufFrage() && kannWeiter(w.dx)) {
-      if (w.dx < 0) frageVor(); else frageZurueck();
+      const wisch = { weg: Math.abs(w.dx), schwung: Math.abs(v), vor: w.dx < 0 };
+      if (wisch.vor) frageVor(wisch); else frageZurueck(wisch);
       return;
     }
     zurueckfedern();
