@@ -6,7 +6,7 @@
   const M = Markdown;
   const D = Drive;
   const BEREICH = 'https://www.googleapis.com/auth/drive.file';
-  const VERSION = '1.21';
+  const VERSION = '1.22';
 
   // ---------- Ablage im Browser (IndexedDB) ----------
   // Schlüssel-Wert-Speicher: konfig, fragen:<fach>, fortschritt:<fach>. Größer als localStorage erlaubt.
@@ -171,7 +171,9 @@
       return;
     }
     document.documentElement.dataset.richtung = r;
-    document.startViewTransition(aufbauen);
+    // Ändert sich mitten im Wechsel die Fenstergröße (Adressleiste, Scrollleiste), bricht der Browser nur die
+    // Animation ab, der neue Bildschirm steht trotzdem; ready meldet das als Fehler, der hier nichts bedeutet
+    document.startViewTransition(aufbauen).ready.catch(() => {});
   }
   const bewegungAus = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   // Klasse rein-<richtung> neu setzen; das Lesen von offsetWidth zwingt den Browser, den Stand ohne Klasse
@@ -521,9 +523,17 @@
       el('button', { class: 'hunt-knopf', onclick: () => zeige('hunt'), text: 'Hunt' }),
       el('button', { class: 'zahnrad', onclick: () => zeige('einstellungen'), 'aria-label': 'Einstellungen', title: 'Einstellungen' }, zahnradBild()))];
     teile.push(el('p', { class: 'unter', text: `Klausur ${datum(d.klausur)} · noch ${tp.bisKlausur} Tage · ${d.klausurInfo}` }));
+    teile.push(ringBlock(d, f));
 
     // Sammlungen als Zahlen: ✗ je falsch, ☆ markiert, antippen startet eine Runde
     teile.push(sammlungsZahlen(K.falschSammlung(d, f), K.markiertSammlung(d, f)));
+    // Heute falsch: alle Fragen mit falscher Antwort an diesem Lerntag als eine Runde, nur wenn es welche gibt
+    const hf = K.heuteFalsch(d, f, K.lerntag(jetzt()));
+    if (hf.length) {
+      teile.push(el('button', { class: 'knopf heute', onclick: () => rundeStarten('sammlung', hf.map(x => x.frage.id)), 'aria-label': `Heute falsch: ${hf.length}` },
+        el('span', {}, el('span', { class: 'zahl-zeichen falsch', text: '✗' }), ' Heute falsch'),
+        el('span', { class: 'heute-zahl', text: String(hf.length) })));
+    }
 
     // Weiter im Plan
     const pk = el('section', { class: 'karte' }, el('h2', { text: 'Weiter im Plan' }));
@@ -571,6 +581,53 @@
     p.setAttribute('d', 'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z');
     svg.append(p);
     return svg;
+  }
+
+  // ---------- Ringe wie die Aktivitätsringe bei Apple ----------
+  // Außen gekreuzt, innen richtig, je als Anteil der Altfragen des Fachs (ohne M2-Fälle), daneben die Zahlen.
+  // Je Ring eine blasse Spur und darüber ein Bogen: stroke-dasharray = Umfang, stroke-dashoffset = der Teil, der
+  // fehlt; rotate(-90) lässt ihn oben beginnen. Hat sich ein Anteil seit dem letzten Zeichnen geändert (nach einer
+  // Runde, nach einem Abgleich), läuft der Bogen vom alten Stand zum neuen (animate, die Web-Animations-Schnittstelle;
+  // fill backwards hält während der Wartezeit den alten Stand). Beim ersten Zeichnen und bei reduzierter Bewegung
+  // steht er gleich
+  const ringZuletzt = {};
+  const RINGE = [{ name: 'Gekreuzt', feld: 'gekreuzt', klasse: 'ring-kreuz', r: 43 }, { name: 'Richtig', feld: 'richtig', klasse: 'ring-richtig', r: 28 }];
+  function ringBlock(d, f) {
+    const z = K.ringe(d, f);
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 100 100');
+    svg.setAttribute('aria-hidden', 'true');
+    const kreis = (r, klasse) => {
+      const c = document.createElementNS(NS, 'circle');
+      for (const [k, v] of Object.entries({ cx: 50, cy: 50, r, class: klasse })) c.setAttribute(k, v);
+      return c;
+    };
+    const alt = ringZuletzt[aktivFach];
+    const neu = {};
+    for (const ring of RINGE) {
+      const anteil = z.gesamt ? Math.min(1, z[ring.feld] / z.gesamt) : 0;
+      const vorher = alt ? alt[ring.feld] : anteil;
+      neu[ring.feld] = anteil;
+      svg.append(kreis(ring.r, `spur ${ring.klasse}`));
+      if (!anteil && !vorher) continue;
+      const umfang = 2 * Math.PI * ring.r;
+      // Bei 0 ohne runde Enden, sonst bliebe ein Punkt stehen
+      const bogen = kreis(ring.r, `bogen ${ring.klasse}` + (anteil ? '' : ' null'));
+      bogen.setAttribute('stroke-dasharray', umfang);
+      bogen.setAttribute('stroke-dashoffset', umfang * (1 - anteil));
+      bogen.setAttribute('transform', 'rotate(-90 50 50)');
+      if (vorher !== anteil && !bewegungAus() && bogen.animate) {
+        bogen.animate([{ strokeDashoffset: umfang * (1 - vorher) }, { strokeDashoffset: umfang * (1 - anteil) }],
+          { duration: 900, delay: 250, easing: 'cubic-bezier(.22, 1, .36, 1)', fill: 'backwards' });
+      }
+      svg.append(bogen);
+    }
+    ringZuletzt[aktivFach] = neu;
+    const zahlen = el('div', { class: 'ring-zahlen' }, ...RINGE.map(ring => el('div', { class: 'ring-zeile' },
+      el('span', { class: 'ring-name ' + ring.klasse, text: ring.name }),
+      el('span', { class: 'ring-wert' }, String(z[ring.feld]), el('span', { class: 'ring-von', text: `/${z.gesamt}` })))));
+    return el('div', { class: 'ringe', role: 'img', 'aria-label': `${z.gekreuzt} von ${z.gesamt} Altfragen gekreuzt, ${z.richtig} richtig` }, svg, zahlen);
   }
 
   // ---------- Bildschirm: Fächer ----------
@@ -1069,14 +1126,14 @@
     const an = K.sternAn(fach().fortschritt, id);
     return el('button', {
       class: 'stern' + (an ? ' an' : '') + (frisch === 'stern:' + id ? ' frisch' : ''), 'aria-pressed': an ? 'true' : 'false', 'aria-label': an ? 'Stern entfernen' : 'Stern setzen',
-      onclick: () => {
-        const f = fach().fortschritt;
-        K.sternSetzen(f, id, !an, jetzt());
-        frisch = 'stern:' + id;
-        lokalSpeichern(aktivFach); abgleichPlanen(); zeige('frage', {}, true, true);
-      },
+      onclick: () => sternUmschalten(id, !an),
       text: an ? '★' : '☆',
     });
+  }
+  function sternUmschalten(id, wert) {
+    K.sternSetzen(fach().fortschritt, id, wert, jetzt());
+    frisch = 'stern:' + id;
+    lokalSpeichern(aktivFach); abgleichPlanen(); zeige('frage', {}, true, true);
   }
 
   function tippen(q, o, mehrere) {
@@ -1175,7 +1232,7 @@
     const id = runde.liste[runde.pos];
     const vid = runde.versuch[id];
     const leiste = el('div', { class: 'leiste unten' });
-    leiste.append(knopf('‹ Zurück', () => { if (runde.pos > 0) { runde.pos -= 1; richtung = 'zurueck'; zeige('frage', {}, true); } }, 'leise' + (runde.pos > 0 ? '' : ' aus')));
+    leiste.append(knopf('‹ Zurück', frageZurueck, 'leise' + (runde.pos > 0 ? '' : ' aus')));
     if (vid && (!runde.probe || runde.probe.abgegeben) && runde.art !== 'probe') {
       leiste.append(knopf('Antwort zurücknehmen', () => {
         K.versuchZuruecknehmen(fach().fortschritt, id, vid, jetzt());
@@ -1189,10 +1246,21 @@
     leiste.append(knopf(text, () => {
       if (abgeben) { probeAbgeben(); return; }
       if (letzte) { zeige('runde-ende', {}, true); return; }
-      runde.pos += 1;
-      zeige('frage', {}, true);
+      frageVor();
     }, weiterFrei ? 'haupt' : ''));
     return leiste;
+  }
+  // Eine Frage weiter oder zurück; der neue Bildschirm gleitet aus der Richtung herein
+  function frageVor() {
+    if (runde.pos >= runde.liste.length - 1) return;
+    runde.pos += 1;
+    zeige('frage', {}, true);
+  }
+  function frageZurueck() {
+    if (runde.pos <= 0) return;
+    runde.pos -= 1;
+    richtung = 'zurueck';
+    zeige('frage', {}, true);
   }
 
   // Runde verlassen: Thema und Sammlungen direkt zurück zur vorigen Seite (beim Thema also zum Thema),

@@ -148,6 +148,23 @@ p { margin: 0; }
 /* Marathon unter den Themen: Name links, gekreuzt von allen rechts */
 .knopf.marathon { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 650; }
 .marathon-stand { color: var(--leise); font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; }
+/* Heute falsch: wie Marathon, Name links, Zahl rechts */
+.knopf.heute { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 650; }
+.heute-zahl { font-size: 19px; font-variant-numeric: tabular-nums; }
+/* Ringe wie die Aktivitätsringe bei Apple: außen gekreuzt im Akzent, innen richtig in Grün, Spur blass darunter */
+.ringe { display: flex; align-items: center; gap: 18px; padding: 2px 0; }
+.ringe svg { width: 80px; height: 80px; flex: none; }
+.ringe circle { fill: none; stroke-width: 12; }
+.ringe .spur { opacity: .2; }
+.ringe .bogen { stroke-linecap: round; }
+.ringe .bogen.null { stroke-linecap: butt; }
+.ring-kreuz { stroke: var(--akzent); color: var(--akzent); }
+.ring-richtig { stroke: var(--gut); color: var(--gut); }
+.ring-zahlen { display: flex; flex-direction: column; gap: 6px; }
+.ring-zeile { display: flex; flex-direction: column; line-height: 1.15; }
+.ring-name { font-size: 13px; font-weight: 650; }
+.ring-wert { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.ring-von { font-size: 15px; font-weight: 500; color: var(--leise); }
 
 /* ---------- Bewegung: nur als Antwort auf Tippen, kurz, einmal je Aktion ---------- */
 /* Kein grauer Tipp-Blitz von Android, kein Markieren beim langen Drücken, kein Warten auf Doppeltipp */

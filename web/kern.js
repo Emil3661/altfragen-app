@@ -548,6 +548,40 @@ const Kern = (() => {
     return aus.sort(nachUebung);
   }
 
+  // Lerntag einer ISO-Zeit: Kalendertag in Berlin, der aber erst um 4 Uhr endet, damit ein Abend über Mitternacht
+  // noch zum selben Tag zählt
+  const LERNTAG_ENDE_MS = 4 * 3600000;
+  function lerntag(zeit) {
+    return tagVon(Date.parse(zeit) - LERNTAG_ENDE_MS);
+  }
+
+  // Heute falsch: jede Frage mit mindestens einer falschen Antwort am Lerntag tag, auch wenn sie danach saß.
+  // Reihenfolge wie im Lauf des Tages: erste falsche Antwort des Tages zuerst, bei Gleichstand nach Plan.
+  // Raus: Einträge wie falschSammlung, dazu erste = Zeit der ersten falschen Antwort des Tages
+  function heuteFalsch(daten, f, tag) {
+    const aus = [];
+    planListe(daten).forEach((p, pos) => {
+      for (const q of p.thema.fragen) {
+        const heute = ergebnisse(q, f.versuche[q.id]).filter(x => x.e === 'falsch' && lerntag(x.v.zeit) === tag);
+        if (heute.length) aus.push({ ...sammelEintrag(q, p.thema, f, pos), erste: heute[0].v.zeit });
+      }
+    });
+    return aus.sort((a, b) => (Date.parse(a.erste) - Date.parse(b.erste)) || (a.pos - b.pos));
+  }
+
+  // Ringe der Startseite über alle Themen: Altfragen, die zählen (gesamt), davon gekreuzt (mindestens eine Antwort)
+  // und richtig (letzte Antwort richtig). Ohne Bruchstücke und M2-Fälle, wie im Fortschritt
+  function ringe(daten, f) {
+    const r = { gesamt: 0, gekreuzt: 0, richtig: 0 };
+    for (const t of daten.themen) {
+      const st = themaStand(t, f);
+      r.gesamt += st.gesamt;
+      r.gekreuzt += st.beantwortet;
+      r.richtig += st.richtig;
+    }
+    return r;
+  }
+
   // ---------- Marathon: alle Altfragen am Stück ----------
   // Herkunft lesen, etwa "SS 24, 23/24 (2×), 2013". Raus: ein Wert je lesbarem Semester, jüngstes zuerst; unlesbare
   // Teile fallen weg. Wert = 2 × Jahr der Klausur, Wintersemester + 0 (Klausur im Februar), Sommersemester + 1 (Juli),
@@ -723,7 +757,7 @@ const Kern = (() => {
     beantwortet, zaehlt, falschZahl, tagVon, plusTage, tageZwischen, gueltige, letzterVersuch, leererFortschritt,
     vervollstaendigen, zusammenfuehren, abgleichen, sollZustand, versuchBuchen, versuchAendern, versuchZuruecknehmen,
     schrittSetzen, schrittWert, sternAn, sternSetzen, planListe, themaStand, naechstesThema, tempo, mischen,
-    falschSammlung, markiertSammlung, herkunftSemester, marathon, rankingZeilen, semesterVon, faecherGruppen, huntWochen, leererHunt,
+    falschSammlung, markiertSammlung, lerntag, heuteFalsch, ringe, herkunftSemester, marathon, rankingZeilen, semesterVon, faecherGruppen, huntWochen, leererHunt,
     wuenscheZusammenfuehren, wuenscheListe,
   };
 })();

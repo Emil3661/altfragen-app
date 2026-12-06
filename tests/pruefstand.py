@@ -8,11 +8,11 @@ Ablauf:
 1. Ältere Fassung im Handy-Browser: zwei Antworten, die nur im Gerät liegen (Drive gesperrt)
 2. Neue Fassung im selben Browser: Die Antworten müssen noch da sein und nach Drive gehen (Update ohne Verlust)
 3. Handy, dann Laptop: in allen Fächern Marathon, je eine richtige und eine falsche Antwort, Stern, Fortsetzen,
-   ✗-Runde, alle Zahlen der Startseite gegen die Lernlogik; Abgleich, Neuladen. Der Laptop muss die Antworten des
+   ✗-Runde, Heute falsch, alle Zahlen und Ringe der Startseite gegen die Lernlogik; Abgleich, Neuladen. Der Laptop muss die Antworten des
    Handys sehen und das Handy danach die des Laptops. Konsolenfehler und HTTP-Fehler zählen als Fehler.
 
 Nicht im CI (kein test_ im Namen): braucht Chrome, Playwright und die Drive-Dateien.
-Aufruf: python tests/pruefstand.py [--alt v1.15] [--sichtbar] [--nur mibi innere]
+Aufruf: python tests/pruefstand.py [--alt v1.21] [--sichtbar] [--nur mibi innere]
 """
 import argparse
 import io
@@ -159,6 +159,11 @@ STAND_JS = """async fach => {
     Object.assign(aus, { erledigt: m.erledigt, gesamt: m.gesamt, runde: m.runde, ohneHerkunft: m.ohneHerkunft, offenZahl: m.offen.length,
       offen: m.offen.slice(0, 3).map(x => ({ id: x.frage.id, rang: x.thema.rang, nr: x.frage.nr, typ: x.frage.typ, optionen: x.frage.optionen.map(o => !!o.richtig) })) });
   }
+  if (Kern.ringe) {
+    aus.ringe = Kern.ringe(d, f);
+    aus.heute = Kern.heuteFalsch(d, f, Kern.lerntag(new Date().toISOString())).map(x => x.frage.id);
+    aus.sterne = Object.keys(f.sterne).filter(id => Kern.sternAn(f, id));
+  }
   return aus;
 }"""
 
@@ -269,6 +274,17 @@ def zahlen_pruefen(g, fach, wo):
     pruefe(f'{s["tempoOffen"]} Fragen offen' in unter or (not s['tempoOffen'] and 'vollständig' in unter),
            f'{g.name} {wo}: „{unter}“ passt nicht zu {s["tempoOffen"]} offen')
     pruefe(p.locator('.karte h2', has_text='Weiter im Plan').count() == 1, f'{g.name} {wo}: Weiter im Plan fehlt')
+    r = s['ringe']
+    ring = f'{r["gekreuzt"]} von {r["gesamt"]} Altfragen gekreuzt, {r["richtig"]} richtig'
+    ist = p.locator('.ringe').get_attribute('aria-label')
+    pruefe(ist == ring, f'{g.name} {wo}: Ringe „{ist}“, erwartet „{ring}“')
+    # Heute falsch nur, wenn es heute falsche gibt, mit ihrer Zahl
+    knopf = p.locator('button.heute')
+    if s['heute']:
+        pruefe(knopf.count() == 1 and knopf.get_attribute('aria-label') == f'Heute falsch: {len(s["heute"])}',
+               f'{g.name} {wo}: Heute falsch fehlt oder zählt falsch ({len(s["heute"])})')
+    else:
+        pruefe(knopf.count() == 0, f'{g.name} {wo}: Heute falsch ohne falsche Antworten')
     return s
 
 
@@ -299,6 +315,9 @@ def marathon_fach(g, fach, name):
     p.click('.kopf .zurueck')
     g.start()
     pruefe('zurueck' in richtung(), f'{g.name} {wo}: ‹ ohne Übergang zurück')
+    # Die Ringe laufen vom Stand vor der Runde zum neuen
+    lauf = p.evaluate("[...document.querySelectorAll('.ringe .bogen')].some(b => b.getAnimations().length > 0)")
+    pruefe(lauf, f'{g.name} {wo}: Ringe ohne Bewegung nach der Runde')
     s1 = zahlen_pruefen(g, fach, wo + ' danach')
     pruefe(s1['erledigt'] == s0['erledigt'] + 2, f'{g.name} {wo}: gekreuzt {s0["erledigt"]} → {s1["erledigt"]}')
     pruefe(s0['offen'][1]['id'] in s1['falsch'], f'{g.name} {wo}: falsche Antwort fehlt in ✗')
@@ -314,7 +333,18 @@ def marathon_fach(g, fach, name):
     p.wait_for_selector('.kopf .marke')
     p.click('.kopf .zurueck')
     g.start()
-    return s1
+    # Heute falsch: die falsche Antwort von eben ist dabei, die Runde umfasst alle, eine Antwort zählt wie im Thema
+    # und nimmt keine Frage heraus
+    pruefe(s0['offen'][1]['id'] in s1['heute'], f'{g.name} {wo}: falsche Antwort fehlt in Heute falsch')
+    p.click('button.heute')
+    expect(p.locator('.kopf .marke')).to_contain_text(f' · 1/{len(s1["heute"])}', timeout=3000)
+    irgendwie_beantworten(g)
+    p.click('.kopf .zurueck')
+    g.start()
+    s2 = zahlen_pruefen(g, fach, wo + ' nach Heute falsch')
+    pruefe(len(s2['versuche']) == len(s1['versuche']) + 1, f'{g.name} {wo}: Antwort in Heute falsch nicht gebucht')
+    pruefe(set(s1['heute']) <= set(s2['heute']), f'{g.name} {wo}: Heute falsch hat Fragen verloren')
+    return s2
 
 
 def irgendwie_beantworten(g):
@@ -409,7 +439,7 @@ def abgleichen(g, faecher, wo):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--alt', default='v1.15', help='Git-Tag der Fassung, die Emil gerade benutzt')
+    ap.add_argument('--alt', default='v1.21', help='Git-Tag der Fassung, die Emil gerade benutzt')
     ap.add_argument('--sichtbar', action='store_true')
     ap.add_argument('--nur', nargs='*', help='nur diese Fächer durchkreuzen (IDs), für schnelle Läufe')
     arg = ap.parse_args()
