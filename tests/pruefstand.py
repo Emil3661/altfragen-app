@@ -8,13 +8,15 @@ Ablauf:
 1. Ältere Fassung im Handy-Browser: zwei Antworten, die nur im Gerät liegen (Drive gesperrt)
 2. Neue Fassung im selben Browser: Die Antworten müssen noch da sein und nach Drive gehen (Update ohne Verlust)
 3. Handy, dann Laptop: in allen Fächern Marathon, je eine richtige und eine falsche Antwort, Stern, Fortsetzen,
-   ✗-Runde, Heute falsch, alle Zahlen und Ringe der Startseite gegen die Lernlogik; Abgleich, Neuladen. Der Laptop muss die Antworten des
+   ✗-Runde, Heute falsch, alle Zahlen und Ringe der Startseite gegen die Lernlogik; am Handy Wischen Bild für Bild,
+   Doppeltipp, Dauerwischen mit gedrosselter CPU und Zurücksetzen einer Frage; Abgleich, Neuladen. Der Laptop muss die Antworten des
    Handys sehen und das Handy danach die des Laptops. Konsolenfehler und HTTP-Fehler zählen als Fehler.
 
 Nicht im CI (kein test_ im Namen): braucht Chrome, Playwright und die Drive-Dateien.
-Aufruf: python tests/pruefstand.py [--alt v1.21] [--sichtbar] [--nur mibi innere]
+Aufruf: python tests/pruefstand.py [--alt v1.22] [--sichtbar] [--nur mibi innere]
 """
 import argparse
+import base64
 import io
 import json
 import re
@@ -29,6 +31,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
+from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 
 REPO = Path(__file__).resolve().parent.parent
@@ -347,6 +350,254 @@ def marathon_fach(g, fach, name):
     return s2
 
 
+def wischen(g, x0, y0, x1, y1, schritte=8, pause=0.012):
+    """Wischgeste mit dem Finger über die Chrome-Schnittstelle (CDP), wie echte Touch-Ereignisse."""
+    punkt = lambda k: [{'x': x0 + (x1 - x0) * k / schritte, 'y': y0 + (y1 - y0) * k / schritte}]
+    g.cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': punkt(0)})
+    for k in range(1, schritte + 1):
+        time.sleep(pause)
+        g.cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': punkt(k)})
+    g.cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+
+
+# Meldet jeden abgebrochenen Bildschirmwechsel als Konsolenfehler; die App selbst übergeht den Abbruch still
+WACHE_JS = """() => {
+  if (!document.startViewTransition || document.startViewTransition.wache) return;
+  const o = document.startViewTransition.bind(document);
+  document.startViewTransition = cb => {
+    const t = o(cb);
+    const r = document.documentElement.dataset.richtung;
+    t.ready.catch(e => console.error('Bildschirmwechsel ' + r + ' abgebrochen: ' + e.message));
+    return t;
+  };
+  document.startViewTransition.wache = true;
+}"""
+
+
+def dunkle_spalten(png):
+    """Anteil der Spalten, die im Inhaltsbereich ganz dunkel sind: freie oder schwarze Flächen im Bild."""
+    b = Image.open(io.BytesIO(png)).convert('L')
+    a = b.crop((0, 60, b.width, min(b.height, 520)))
+    return sum(1 for x in range(a.width) if a.crop((x, 0, x + 1, a.height)).getextrema()[1] < 30) / a.width
+
+
+def aufnehmen(g, aktion):
+    """Jedes Bild, das der Browser während aktion zeichnet (Bildschirmaufzeichnung über CDP), als dunkle Spalten."""
+    bilder = []
+
+    def bild(e):
+        bilder.append(base64.b64decode(e['data']))
+        g.cdp.send('Page.screencastFrameAck', {'sessionId': e['sessionId']})
+    g.cdp.on('Page.screencastFrame', bild)
+    g.cdp.send('Page.startScreencast', {'format': 'png', 'everyNthFrame': 1})
+    g.page.wait_for_timeout(300)
+    aktion()
+    g.page.wait_for_timeout(900)
+    g.cdp.send('Page.stopScreencast')
+    g.cdp.remove_listener('Page.screencastFrame', bild)
+    return [dunkle_spalten(x) for x in bilder]
+
+
+def wischen_pruefen(g, fach, name):
+    """Handy, im Marathon: nach links nächste, nach rechts vorige Frage, an der ersten nur Gummiband; vom Rand aus,
+    langsam und kurz oder beim Scrollen nichts; Doppeltipp auf den Fragetext schaltet den Stern; kein Versuch dabei,
+    ein Tipp auf eine Option beantwortet weiterhin."""
+    p = g.page
+    g.cdp = g.ctx.new_cdp_session(p)
+    g.fach(name)
+    p.evaluate(WACHE_JS)
+    s = g.stand(fach)
+    p.click('button.marathon')
+    marke = p.locator('#app .kopf .marke')
+    stelle = lambda k: f' · {s["erledigt"] + k}/{s["gesamt"]}'
+    expect(marke).to_contain_text(stelle(1), timeout=3000)
+    b = p.viewport_size['width']
+    m, y = b / 2, 300
+    verschoben = lambda: p.evaluate("document.getElementById('app').style.transform")
+
+    def bleibt(wo):
+        time.sleep(0.6)
+        pruefe(stelle(1) in marke.inner_text(), f'{g.name}: {wo} hat die Frage gewechselt')
+        pruefe(verschoben() == '', f'{g.name}: nach {wo} nicht zurückgefedert')
+
+    wischen(g, m - 100, y, m + 150, y)
+    bleibt('Wischen vor die erste Frage')
+    wischen(g, m + 120, y, m - 120, y)
+    expect(marke).to_contain_text(stelle(2), timeout=3000)
+    wischen(g, m - 120, y, m + 120, y)
+    expect(marke).to_contain_text(stelle(1), timeout=3000)
+    # Kein schwarzes Zwischenbild: Der Streifen, den das Ziehen freilegt, ist höchstens so breit wie der Weg des
+    # Fingers, nach dem Loslassen deckt ihn sofort die neue Seite. Ein Übergang läuft in beide Richtungen
+    for wo, x0, x1, soll in (('nach links', m + 75, m - 75, 2), ('nach rechts', m - 75, m + 75, 1)):
+        werte = aufnehmen(g, lambda: wischen(g, x0, y, x1, y))
+        expect(marke).to_contain_text(stelle(soll), timeout=3000)
+        grenze = werte[0] + 150 / b + 0.05
+        pruefe(max(werte) <= grenze, f'{g.name}: Wischen {wo} mit dunklem Zwischenbild ({max(werte):.2f} > {grenze:.2f})')
+        pruefe(len(werte) >= 12, f'{g.name}: Wischen {wo} ohne Übergang ({len(werte)} Bilder)')
+        k = werte.index(max(werte))
+        danach = werte[min(k + 2, len(werte) - 1)]
+        pruefe(danach <= werte[0] + 0.05, f'{g.name}: Wischen {wo}, Streifen nach dem Loslassen nicht gleich bedeckt ({danach:.2f})')
+    wischen(g, b - 6, y, b - 260, y)
+    bleibt('Wischen vom rechten Rand')
+    wischen(g, m, y, m - 70, y, schritte=7, pause=0.05)
+    bleibt('kurzes langsames Ziehen')
+    # Doppeltipp auf den Fragetext: Stern um, noch einmal: zurück
+    box = p.locator('#app .stamm').bounding_box()
+    tx, ty = box['x'] + box['width'] / 2, box['y'] + min(10, box['height'] / 2)
+    vorher = p.locator('#app .stern').get_attribute('aria-pressed')
+    for soll in ('false' if vorher == 'true' else 'true', vorher):
+        p.touchscreen.tap(tx, ty)
+        p.touchscreen.tap(tx, ty)
+        try:
+            expect(p.locator('#app .stern')).to_have_attribute('aria-pressed', soll, timeout=2000)
+        except AssertionError:
+            pruefe(False, f'{g.name}: Doppeltipp hat den Stern nicht auf {soll} gestellt')
+        time.sleep(0.5)
+    # Senkrecht mit etwas Seitenbewegung: scrollt, wechselt nicht
+    wischen(g, m + 30, 800, m - 15, 250)
+    bleibt('senkrechtes Ziehen')
+    p.evaluate('window.scrollTo(0, 0)')
+    # Abgebrochene Geste (etwa vom System übernommen): Karte federt zurück, nichts bleibt gesperrt
+    g.cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': m, 'y': y}]})
+    for k in range(1, 7):
+        g.cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': m - 12 * k, 'y': y}]})
+    g.cdp.send('Input.dispatchTouchEvent', {'type': 'touchCancel', 'touchPoints': []})
+    bleibt('abgebrochene Geste')
+    pruefe(len(g.stand(fach)['versuche']) == len(s['versuche']), f'{g.name}: Wischen oder Doppeltipp hat einen Versuch gebucht')
+    # Tipp gleich nach dem Wischen, während die neue Karte noch gleitet: muss die Antwort buchen
+    wischen(g, m + 75, y, m - 75, y)
+    expect(marke).to_contain_text(stelle(2), timeout=3000)
+    if p.locator('#app .wahl .option').count():
+        p.locator('#app .wahl .option').first.tap()
+        try:
+            p.wait_for_selector('#app .urteil', timeout=3000)
+        except Exception:
+            pruefe(False, f'{g.name}: Tipp direkt nach dem Wischen ging ins Leere')
+        # Doppeltipp auch auf gelösten Optionen (deaktivierte Knöpfe)
+        time.sleep(0.5)
+        p.locator('#app .wahl .option').last.scroll_into_view_if_needed()
+        box = p.locator('#app .wahl .option').last.bounding_box()
+        vorher = p.locator('#app .stern').get_attribute('aria-pressed')
+        p.touchscreen.tap(box['x'] + 30, box['y'] + 15)
+        p.touchscreen.tap(box['x'] + 30, box['y'] + 15)
+        try:
+            expect(p.locator('#app .stern')).to_have_attribute('aria-pressed', 'false' if vorher == 'true' else 'true', timeout=2000)
+        except AssertionError:
+            pruefe(False, f'{g.name}: Doppeltipp auf gelöster Option ohne Wirkung')
+    p.click('.kopf .zurueck')
+    g.start()
+
+
+def kennzahlen(g):
+    """Ereignisbehandler, Knoten und Speicher nach Speicherbereinigung, dazu Fenstergröße und Zoom."""
+    g.cdp.send('HeapProfiler.collectGarbage')
+    m = {x['name']: x['value'] for x in g.cdp.send('Performance.getMetrics')['metrics']}
+    fenster = g.page.evaluate('[window.innerWidth, window.visualViewport ? window.visualViewport.scale : 1]')
+    return {'behandler': m['JSEventListeners'], 'knoten': m['Nodes'], 'speicher': m['JSHeapUsedSize'], 'fenster': fenster}
+
+
+def wischen_dauer(g, fach, name):
+    """Android-Emulation mit vierfach gedrosselter CPU: 40 Wischzüge paarweise hin und zurück, dann 20 schnelle
+    ohne Pause, dazwischen Doppeltipps. Danach keine Kopie übrig, Karte in Ruhe, Fenster unverändert, Behandler,
+    Knoten und Speicher nicht gewachsen, ein Tipp bucht weiter die Antwort."""
+    p = g.page
+    g.fach(name)
+    p.click('button.marathon')
+    marke = p.locator('#app .kopf .marke')
+    expect(marke).to_contain_text(' · ', timeout=3000)
+    g.cdp.send('Performance.enable')
+    g.cdp.send('Emulation.setCPUThrottlingRate', {'rate': 4})
+    m, y = p.viewport_size['width'] / 2, 300
+    start = marke.inner_text()
+    vorher = kennzahlen(g)
+    for k in range(20):
+        wischen(g, m + 90, y, m - 90, y, schritte=5, pause=0.01)
+        p.wait_for_timeout(450)
+        wischen(g, m - 90, y, m + 90, y, schritte=5, pause=0.01)
+        p.wait_for_timeout(450)
+        if k % 5 == 4:
+            box = p.locator('#app .stamm').bounding_box()
+            p.touchscreen.tap(box['x'] + 20, box['y'] + 8)
+            p.touchscreen.tap(box['x'] + 20, box['y'] + 8)
+            p.wait_for_timeout(400)
+    pruefe(marke.inner_text() == start, f'{g.name}: nach 40 Wischzügen hin und zurück „{marke.inner_text()}“ statt „{start}“')
+    nachher = kennzahlen(g)
+    pruefe(nachher['behandler'] <= vorher['behandler'] + 5, f'{g.name}: Ereignisbehandler {vorher["behandler"]} → {nachher["behandler"]}')
+    pruefe(nachher['knoten'] <= vorher['knoten'] + 200, f'{g.name}: Knoten {vorher["knoten"]} → {nachher["knoten"]}')
+    pruefe(nachher['speicher'] <= vorher['speicher'] + 3e6, f'{g.name}: Speicher {vorher["speicher"] / 1e6:.1f} → {nachher["speicher"] / 1e6:.1f} MB')
+    for k in range(20):
+        wischen(g, m + (90 if k % 2 == 0 else -90), y, m - (90 if k % 2 == 0 else -90), y, schritte=3, pause=0.005)
+    p.wait_for_timeout(800)
+    zustand = p.evaluate("[document.querySelectorAll('.wisch-kopie').length, document.getElementById('app').style.transform, window.innerWidth, window.visualViewport ? window.visualViewport.scale : 1]")
+    pruefe(zustand[0] == 0, f'{g.name}: {zustand[0]} Kopien der Karte übrig')
+    pruefe(zustand[1] == '', f'{g.name}: Karte nach dem Wischen verschoben ({zustand[1]})')
+    pruefe(zustand[2:] == vorher['fenster'], f'{g.name}: Fenster nach dem Wischen {zustand[2:]} statt {vorher["fenster"]}')
+    # Tipp 150 ms nach einem schnellen Zug: Chrome darf ihn nicht als Stopp eines Flings schlucken, die App nicht als
+    # Klick des Wischens
+    for k in range(4):
+        if p.locator('#app .wahl .option').count() and not p.locator('#app .urteil').count():
+            break
+        wischen(g, m + 90, y, m - 90, y, schritte=3, pause=0.005)
+        p.wait_for_timeout(500)
+    wischen(g, m + 90, y, m - 90, y, schritte=3, pause=0.005)
+    wischen(g, m - 90, y, m + 90, y, schritte=3, pause=0.005)
+    p.wait_for_timeout(150)
+    if p.locator('#app .wahl .option').count() and not p.locator('#app .urteil').count():
+        p.locator('#app .wahl .option').first.tap()
+        try:
+            p.wait_for_selector('#app .urteil, #app button:text-is("Prüfen"):not(.aus)', timeout=4000)
+        except Exception:
+            pruefe(False, f'{g.name}: Tipp nach dem Dauerwischen ging ins Leere')
+    else:
+        pruefe(False, f'{g.name}: nach dem Dauerwischen keine offene Frage mit Optionen zum Tippen')
+    g.cdp.send('Emulation.setCPUThrottlingRate', {'rate': 1})
+    p.click('.kopf .zurueck')
+    g.start()
+
+
+def zuruecksetzen_pruefen(g, fach, name):
+    """Handy, ✗-Runde: „N× falsch“ im Kopf zweimal antippen setzt die Frage zurück. Ein schneller Doppeltipp darauf
+    fragt nur, erst ein zweiter Tipp nach der Pause löscht. Danach fehlt sie in ✗, ihre Versuche sind Grabsteine.
+    Neu beantwortet lässt sie sich über „1× falsch“ oder „1× richtig“ wieder zurücksetzen. Text ist nicht markierbar."""
+    p = g.page
+    g.fach(name)
+    vorher = g.stand(fach)
+    knopf = p.locator('button.zahl[title="Je falsch"]')
+    if not vorher['falsch'] or knopf.is_disabled():
+        pruefe(False, f'{g.name}: keine falsche Frage zum Zurücksetzen in {name}')
+        return
+    knopf.click()
+    chip = p.locator('#app .verlauf')
+    expect(chip).to_contain_text('× falsch', timeout=3000)
+    chip.tap()
+    chip.tap()
+    p.wait_for_timeout(300)
+    pruefe(chip.inner_text() == 'Zurücksetzen?', f'{g.name}: Doppeltipp auf „× falsch“ ohne Rückfrage ({chip.inner_text()})')
+    pruefe(g.stand(fach)['falsch'] == vorher['falsch'], f'{g.name}: schneller Doppeltipp hat schon zurückgesetzt')
+    p.wait_for_timeout(300)
+    chip.tap()
+    expect(p.locator('#app .verlauf')).to_have_count(0, timeout=3000)
+    nachher = g.stand(fach)
+    weg = set(vorher['falsch']) - set(nachher['falsch'])
+    pruefe(len(weg) == 1 and len(nachher['falsch']) == len(vorher['falsch']) - 1, f'{g.name}: Zurücksetzen nahm {len(weg)} Fragen aus ✗')
+    tot = [v for v in nachher['versuche'] if v.endswith('!')]
+    pruefe(len(tot) > len([v for v in vorher['versuche'] if v.endswith('!')]), f'{g.name}: Zurücksetzen ohne Grabstein')
+    pruefe(not p.locator('#app .urteil').count(), f'{g.name}: Frage nach dem Zurücksetzen nicht ungelöst')
+    # Jede gekreuzte Frage, auch eine richtige: beantworten, dann über „N× falsch“ oder „N× richtig“ zurücksetzen
+    irgendwie_beantworten(g)
+    expect(chip).to_have_text(re.compile(r'^1× (falsch|richtig)$'), timeout=3000)
+    chip.tap()
+    p.wait_for_timeout(500)
+    chip.tap()
+    expect(p.locator('#app .verlauf')).to_have_count(0, timeout=3000)
+    pruefe(len([v for v in g.stand(fach)['versuche'] if not v.endswith('!')]) == len([v for v in nachher['versuche'] if not v.endswith('!')]),
+           f'{g.name}: neue Antwort nach dem Zurücksetzen nicht gelöscht')
+    # Kein Markieren von Text, auch nicht im Fragetext
+    pruefe(p.evaluate("getComputedStyle(document.querySelector('#app .stamm')).userSelect") == 'none', f'{g.name}: Fragetext markierbar')
+    p.click('.kopf .zurueck')
+    g.start()
+
+
 def irgendwie_beantworten(g):
     """Erste Option (bei mehreren richtigen danach Prüfen), offene Frage als gewusst."""
     p = g.page
@@ -439,7 +690,7 @@ def abgleichen(g, faecher, wo):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--alt', default='v1.21', help='Git-Tag der Fassung, die Emil gerade benutzt')
+    ap.add_argument('--alt', default='v1.22', help='Git-Tag der Fassung, die Emil gerade benutzt')
     ap.add_argument('--sichtbar', action='store_true')
     ap.add_argument('--nur', nargs='*', help='nur diese Fächer durchkreuzen (IDs), für schnelle Läufe')
     arg = ap.parse_args()
@@ -515,6 +766,13 @@ def main():
                 for f in kreuzen:
                     marathon_fach(g, f['id'], f['name'])
                     print(f'   {f["name"]} ok' if not FEHLER else f'   {f["name"]} ({len(FEHLER)} Fehler bisher)')
+                if art == 'handy':
+                    wischen_pruefen(g, kreuzen[0]['id'], kreuzen[0]['name'])
+                    print('   Wischen ok' if not FEHLER else f'   Wischen ({len(FEHLER)} Fehler bisher)')
+                    wischen_dauer(g, kreuzen[-1]['id'], kreuzen[-1]['name'])
+                    print('   Dauerwischen ok' if not FEHLER else f'   Dauerwischen ({len(FEHLER)} Fehler bisher)')
+                    zuruecksetzen_pruefen(g, kreuzen[0]['id'], kreuzen[0]['name'])
+                    print('   Zurücksetzen ok' if not FEHLER else f'   Zurücksetzen ({len(FEHLER)} Fehler bisher)')
                 g.fach('MiBi Teil 1')
                 g.page.click('button.marathon')
                 g.foto('frage')

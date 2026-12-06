@@ -133,7 +133,7 @@ EXTRA: <Fakt>
 
 - `wahl` enthält **Optionstexte**, nie Positionen. Verglichen wird über `normal()`
 - `falsch` nur bei offenen Fragen (Selbsteinschätzung). `unsicher` nur noch aus früheren Fassungen, siehe Stern
-- `geloescht` = Zeitpunkt des Zurücknehmens. Gelöschte Versuche bleiben als Grabstein stehen, damit das Zusammenführen sie nicht zurückholt
+- `geloescht` = Zeitpunkt des Zurücknehmens, beim Zurücksetzen einer Frage für alle ihre Versuche. Gelöschte Versuche bleiben als Grabstein stehen, damit das Zusammenführen sie nicht zurückholt
 - Versuche aus Docs: `id` = `docs:<frageId>:<Schlüssel der Antwort, immer u0>:<Zahl der nicht gelöschten Versuche davor>`, damit zwei Geräte denselben Haken nicht doppelt anlegen, auch wenn sie die .md zu verschiedenen Zeiten lesen
 - `ranking` = Haken des Themas im Bildschirm Ranking. Ein Merker wie der Stern, Plan und Sammlungen bleiben davon unberührt. Ältere Fassungen der App führen das Feld beim Zusammenführen mit, weil `schritte` je Feld zusammengeführt wird
 - Unbrauchbare Versuche (ohne `id`, ohne lesbare `zeit`, `wahl` keine Liste) und Sterne (`wert` nicht `true`/`false`, ohne lesbare `zeit`) werden beim Laden verworfen

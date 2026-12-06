@@ -3,7 +3,7 @@
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--grund); color: var(--text); font: 17px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-#app { max-width: 620px; margin: 0 auto; padding: 18px 16px calc(40px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; }
+#app, .wisch-kopie { max-width: 620px; margin: 0 auto; padding: 18px 16px calc(40px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; }
 h1 { font-size: 27px; margin: 6px 0 0; line-height: 1.2; }
 h2 { font-size: 20px; margin: 2px 0; line-height: 1.3; overflow-wrap: anywhere; }
 h3 { font-size: 15px; margin: 6px 0 0; color: var(--leise); font-weight: 650; }
@@ -148,6 +148,18 @@ p { margin: 0; }
 /* Marathon unter den Themen: Name links, gekreuzt von allen rechts */
 .knopf.marathon { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 650; }
 .marathon-stand { color: var(--leise); font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; }
+/* Wischen in der Frage (app.js): Die Seite scrollt dort nur senkrecht, seitlich gehört der Finger der Karte.
+   Die Kopie der alten Karte gleitet fest über dem Bildschirm hinaus und nimmt keine Tipps an */
+html[data-bild="frage"], html[data-bild="frage"] body { touch-action: pan-y pinch-zoom; }
+.wisch-kopie { position: fixed; margin: 0; z-index: 5; pointer-events: none; }
+/* „N× falsch“ oder „N× richtig“ im Fragekopf: sieht aus wie Text, ist zum Zurücksetzen antippbar, nach dem ersten
+   Tipp rot mit Rahmen. Die negativen Ränder gleichen das Polster aus, die Zeile wird nicht höher */
+.gut-text { color: var(--gut); }
+.verlauf { font: inherit; background: none; border: 1px solid transparent; border-radius: 999px; padding: 6px 0; margin: -6px 0; cursor: pointer; }
+.verlauf.scharf { color: var(--schlecht); border-color: var(--schlecht); padding: 6px 10px; }
+/* Rückmeldung zum Doppeltipp: Stern an der Stelle des Fingers */
+.stern-blitz { position: fixed; z-index: 10; width: 80px; height: 80px; margin: -40px 0 0 -40px; display: flex; align-items: center; justify-content: center; font-size: 56px; line-height: 1; color: var(--leise); pointer-events: none; }
+.stern-blitz.an { color: var(--stern); }
 /* Heute falsch: wie Marathon, Name links, Zahl rechts */
 .knopf.heute { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 650; }
 .heute-zahl { font-size: 19px; font-variant-numeric: tabular-nums; }
@@ -167,11 +179,17 @@ p { margin: 0; }
 .ring-von { font-size: 15px; font-weight: 500; color: var(--leise); }
 
 /* ---------- Bewegung: nur als Antwort auf Tippen, kurz, einmal je Aktion ---------- */
-/* Kein grauer Tipp-Blitz von Android, kein Markieren beim langen Drücken, kein Warten auf Doppeltipp */
+/* Kein grauer Tipp-Blitz von Android, kein Warten auf Doppeltipp. Kein Markieren von Text wie in einer App: Sonst
+   markiert ein Tipp oder Doppeltipp am Handy ein Wort und öffnet die Google-Suche von Chrome. Nur Eingabefelder
+   bleiben markierbar */
 button, summary, a { -webkit-tap-highlight-color: transparent; }
-button { -webkit-user-select: none; user-select: none; touch-action: manipulation; }
-/* Ein Bildschirm, der seitlich hereingleitet, darf die Seite nicht kurz breiter machen */
-body { overflow-x: clip; }
+button { touch-action: manipulation; }
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea { -webkit-user-select: text; user-select: text; }
+/* Ein Bildschirm, der seitlich hereingleitet oder beim Wischen verschoben ist, darf die Seite nicht breiter machen.
+   Der Rand am html sorgt dafür, dass body selbst abschneidet: Sonst zählt das Handy den Überstand mit und das
+   Fenster wächst kurz */
+html, body { overflow-x: clip; }
 :focus-visible { outline: 2px solid var(--akzent); outline-offset: 2px; }
 @media (hover: hover) and (pointer: fine) {
   .knopf:not(:disabled):not(.haupt):not(.gut-knopf):not(.schlecht-knopf):hover, .balken:hover, .hunt-knopf:hover { border-color: #3a444d; }
@@ -207,6 +225,8 @@ body { overflow-x: clip; }
   .option.gewaehlt.frisch { animation: gewaehlt 200ms ease-out; }
   /* Stern und Haken ploppen beim Setzen */
   .stern.an.frisch, .haken.an.frisch .kasten { animation: ploppen 460ms cubic-bezier(.3, 1.6, .5, 1); }
+  /* Doppeltipp: Stern ploppt auf und verfliegt */
+  .stern-blitz { animation: blitz 650ms cubic-bezier(.2, .8, .2, 1) forwards; }
 }
 @keyframes rein-vor { from { opacity: 0; transform: translateX(18px); } }
 @keyframes rein-zurueck { from { opacity: 0; transform: translateX(-18px); } }
@@ -217,6 +237,7 @@ body { overflow-x: clip; }
 @keyframes auftauchen { from { opacity: 0; transform: translateY(-4px); } }
 @keyframes urteil { from { opacity: 0; transform: translateY(6px); } }
 @keyframes gewaehlt { from { background-color: var(--flaeche); border-color: var(--linie); } }
+@keyframes blitz { 0% { opacity: 0; transform: scale(.5); } 25% { opacity: 1; transform: scale(1.12); } 55% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(.9) translateY(-14px); } }
 @keyframes ploppen { 0% { transform: scale(.55); } 55% { transform: scale(1.22); } 100% { transform: scale(1); } }
 
 /* Klappfelder öffnen und schließen weich, wo der Browser Höhen bis „auto“ animieren kann (Chrome ab 131) */

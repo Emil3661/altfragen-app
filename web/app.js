@@ -6,7 +6,7 @@
   const M = Markdown;
   const D = Drive;
   const BEREICH = 'https://www.googleapis.com/auth/drive.file';
-  const VERSION = '1.22';
+  const VERSION = '1.23';
 
   // ---------- Ablage im Browser (IndexedDB) ----------
   // Schlüssel-Wert-Speicher: konfig, fragen:<fach>, fortschritt:<fach>. Größer als localStorage erlaubt.
@@ -158,6 +158,9 @@
     const r = richtung || 'vor';
     richtung = null;
     const aufbauen = () => {
+      // Reste eines Wischens wegräumen; data-bild erlaubt im Stil auf der Frage nur senkrechtes Scrollen
+      wischAufraeumen();
+      document.documentElement.dataset.bild = s.name;
       app.replaceChildren();
       const bild = BILDER[s.name] || BILDER.start;
       app.append(...[].concat(bild(s.param)).filter(Boolean));
@@ -1061,19 +1064,21 @@
       el('div', { class: 'kopf-text' }, el('div', { class: 'marke', text: kopfText }), probe ? null : el('div', { class: 'unter klein0', text: t.titel })),
       sternKnopf(id)));
     if (probe) teile.push(probeUhr());
-    // Wie oft und in welchen Semestern gefragt, wie oft schon falsch beantwortet; in der laufenden Probeklausur
-    // erst nach Abgabe. Ältere Fragendaten ohne "herkunft" zeigen nur die Zahl
+    // Wie oft und in welchen Semestern gefragt, wie oft schon falsch beantwortet, sonst wie oft richtig; in der
+    // laufenden Probeklausur erst nach Abgabe. Ältere Fragendaten ohne "herkunft" zeigen nur die Zahl
     const nFalsch = K.falschZahl(q, f.versuche[id]);
+    const nRichtig = K.ergebnisse(q, f.versuche[id]).filter(x => x.e === 'richtig').length;
+    const verlauf = nFalsch || nRichtig;
     const zeigen = !probe || runde.probe.abgegeben;
     const gefragt = [q.mal > 1 ? `${q.mal}× gefragt` : null, q.herkunft || null].filter(Boolean).join(' · ');
     // Eigene Frage aus einem Bruchstück: kleines E vorn in derselben Zeile, schon vor dem Lösen sichtbar
     // Eigener Fall im Examensstil: nur das Kästchen „M2“, ohne Text
     const eigen = q.eigen ? el('span', { class: 'eigen' }, el('span', { class: 'eigen-e', text: 'E' }), ' eigene Frage aus Bruchstück')
       : q.m2fall ? el('span', { class: 'eigen' }, el('span', { class: 'eigen-e', text: 'M2' })) : null;
-    if (zeigen && (gefragt || nFalsch || eigen)) {
-      teile.push(el('div', { class: 'marke herkunft' }, eigen, eigen && (gefragt || nFalsch) ? ' · ' : null,
-        gefragt || null, gefragt && nFalsch ? ' · ' : null,
-        nFalsch ? el('span', { class: 'rot', text: `${nFalsch}× falsch` }) : null));
+    if (zeigen && (gefragt || verlauf || eigen)) {
+      teile.push(el('div', { class: 'marke herkunft' }, eigen, eigen && (gefragt || verlauf) ? ' · ' : null,
+        gefragt || null, gefragt && verlauf ? ' · ' : null,
+        verlauf ? verlaufKnopf(id, nFalsch, nRichtig, probe) : null));
     }
     teile.push(el('p', { class: 'stamm' }, mdZeile(q.stamm)));
     if (q.aussagen) teile.push(el('ol', { class: 'aussagen' }, ...q.aussagen.map(a => el('li', {}, mdZeile(a)))));
@@ -1228,6 +1233,39 @@
     return teile;
   }
 
+  // „N× falsch“ (rot) oder, wenn nie falsch, „N× richtig“ (grün) im Fragekopf setzt die Frage zurück: Der erste Tipp
+  // fragt („Zurücksetzen?“), ein zweiter frühestens nach 400 ms und binnen 4 s löscht alle Versuche der Frage, als wäre
+  // sie nie gekreuzt. Die Pause verhindert, dass ein Doppeltipp für den Stern, der hier landet, gleich zurücksetzt.
+  // In der Probeklausur nur Anzeige
+  function verlaufKnopf(id, nFalsch, nRichtig, probe) {
+    const text = nFalsch ? `${nFalsch}× falsch` : `${nRichtig}× richtig`;
+    const farbe = nFalsch ? 'rot' : 'gut-text';
+    if (probe) return el('span', { class: farbe, text });
+    const k = el('button', { class: 'verlauf ' + farbe, text, 'aria-label': `${text}, Frage zurücksetzen` });
+    let scharf = 0;
+    let uhr = null;
+    k.onclick = () => {
+      if (scharf && performance.now() - scharf > 400) { clearTimeout(uhr); frageZuruecksetzen(id); return; }
+      if (scharf) return;
+      scharf = performance.now();
+      k.textContent = 'Zurücksetzen?';
+      k.classList.add('scharf');
+      uhr = setTimeout(() => { scharf = 0; k.textContent = text; k.classList.remove('scharf'); }, 4000);
+    };
+    return k;
+  }
+  // Jeder gültige Versuch bekommt einen Grabstein (geloescht) wie beim Zurücknehmen einer Antwort, so holt der
+  // Abgleich ihn von Drive oder einem anderen Gerät nicht zurück. ✗, Heute falsch, Ringe und Plan rechnen ohne ihn,
+  // der Stern bleibt. Die Frage steht danach ungelöst da
+  function frageZuruecksetzen(id) {
+    const f = fach().fortschritt;
+    const z = jetzt();
+    for (const v of K.gueltige(f.versuche[id])) K.versuchZuruecknehmen(f, id, v.id, z);
+    delete runde.versuch[id]; runde.auswahl[id] = []; delete runde.aufgedeckt[id];
+    lokalSpeichern(aktivFach); abgleichPlanen(); zeige('frage', {}, true, true);
+    kurzHinweis('Frage zurückgesetzt');
+  }
+
   function weiterLeiste(weiterFrei) {
     const id = runde.liste[runde.pos];
     const vid = runde.versuch[id];
@@ -1261,6 +1299,179 @@
     runde.pos -= 1;
     richtung = 'zurueck';
     zeige('frage', {}, true);
+  }
+
+  // ---------- Wischen und Doppeltipp in der Frage ----------
+  // Nur mit dem Finger: nach links wischen = nächste Frage, nach rechts = vorige, zweimal kurz tippen = Stern.
+  // Nur die Fragekarte (#app) bewegt sich, über CSS-Transform, ohne Bildschirmwechsel des Browsers:
+  // - Ziehen: Die Karte folgt dem Finger, an erster und letzter Frage gedämpft wie ein Gummiband
+  // - Loslassen nach 30 % der Breite oder mit Schwung: Eine Kopie der alten Karte (ohne Funktion, nicht antippbar)
+  //   gleitet hinaus, die neue Frage hängt an ihrer Kante und gleitet gleichzeitig herein. Sonst federt die Karte zurück
+  // - Tipps gehen nie verloren: Gesperrt wird nur der eine Klick, den ein Browser nach dem Loslassen eines Wischens
+  //   noch schicken könnte, bis zum nächsten Fingerdruck, höchstens 350 ms. Abgebrochene Gesten federn zurück und
+  //   sperren nichts
+  // Kein Wischen vom Rand aus (RAND px, dort liegt die Zurück-Geste von Android), beim Scrollen (die erste Bewegung
+  // geht eher senkrecht), auf Eingabefeldern, Tabellen und bei markiertem Text
+  const RAND = 28;
+  let wisch = null;
+  let letzterTipp = null;
+  let gleitet = false;
+  let wischKopie = null;
+  let wischUhr = null;
+  let schlucken = 0;
+  let schluckUhr = null;
+  const aufFrage = () => { const s = stapel[stapel.length - 1]; return !!(runde && s && s.name === 'frage'); };
+  const bedienbar = z => !!(z && z.closest && z.closest('button:not(:disabled), a, summary, input, select, textarea, label'));
+  // Gummiband wie bei iOS: je weiter gezogen, desto zäher, nie mehr als eine Bildschirmbreite
+  const gummi = (dx, breite) => Math.sign(dx) * (1 - 1 / (Math.abs(dx) * 0.55 / breite + 1)) * breite;
+  const kannWeiter = dx => (dx < 0 ? runde.pos < runde.liste.length - 1 : runde.pos > 0);
+
+  document.addEventListener('pointerdown', e => {
+    wisch = null;
+    // Ein Klick, der noch zum letzten Wischen gehört, käme vor diesem Fingerdruck; ab hier zählt jeder Klick
+    schlucken = 0;
+    if (e.pointerType === 'mouse' || !e.isPrimary || !aufFrage()) return;
+    // Gleitet noch eine Karte, steht sie sofort am Ziel; der neue Finger zählt normal, als Tipp oder als Wischen
+    if (gleitet) wischAufraeumen();
+    const sel = window.getSelection ? String(window.getSelection()) : '';
+    const gesperrt = e.clientX < RAND || e.clientX > window.innerWidth - RAND
+      || !!(e.target.closest && e.target.closest('.tabelle, input, select, textarea')) || sel.length > 0;
+    wisch = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, dx: 0, achse: null, gesperrt, ziel: e.target, spur: [] };
+  });
+  document.addEventListener('pointermove', e => {
+    const w = wisch;
+    if (!w || e.pointerId !== w.id || w.achse === 'y') return;
+    const dx = e.clientX - w.x;
+    const dy = e.clientY - w.y;
+    // Richtung erst nach 10 px festlegen; seitlich nur, wenn deutlich mehr seitlich als senkrecht
+    if (!w.achse) {
+      if (Math.hypot(dx, dy) < 10) return;
+      w.achse = !w.gesperrt && Math.abs(dx) > Math.abs(dy) * 1.2 ? 'x' : 'y';
+      if (w.achse === 'y') return;
+    }
+    w.dx = dx;
+    // Die letzten 100 ms merken, daraus beim Loslassen der Schwung
+    w.spur.push({ x: e.clientX, t: e.timeStamp });
+    while (w.spur.length > 2 && e.timeStamp - w.spur[0].t > 100) w.spur.shift();
+    if (bewegungAus()) return;
+    app.style.transition = 'none';
+    app.style.transform = `translateX(${kannWeiter(dx) ? dx : gummi(dx, window.innerWidth)}px)`;
+  });
+  // Seitliches Wischen gehört ganz der App: Sonst macht Chrome aus einem schnellen Zug einen unsichtbaren Fling
+  // (Schwung-Scrollen, das seitlich nirgends hinkann) und wertet den nächsten Tipp bis zu 2 s lang nur als dessen Stopp,
+  // der Tipp ginge ins Leere. preventDefault geht nur bei passive: false; senkrechtes Scrollen bleibt unberührt
+  document.addEventListener('touchmove', e => {
+    if (wisch && wisch.achse === 'x' && e.cancelable) e.preventDefault();
+  }, { passive: false });
+  document.addEventListener('pointerup', e => {
+    const w = wisch;
+    if (!w || e.pointerId !== w.id) return;
+    wisch = null;
+    if (w.achse === 'x') { loslassen(w); return; }
+    if (w.achse || e.timeStamp - w.t > 300 || !aufFrage()) { letzterTipp = null; return; }
+    // Kurzer Tipp ohne Bewegung: mit dem vorigen zusammen ein Doppeltipp? Nie auf Knöpfen mit Funktion
+    if (bedienbar(e.target) || bedienbar(w.ziel)) { letzterTipp = null; return; }
+    const v = letzterTipp;
+    if (v && e.timeStamp - v.t < 320 && Math.hypot(e.clientX - v.x, e.clientY - v.y) < 40) {
+      letzterTipp = null;
+      const id = runde.liste[runde.pos];
+      const an = !K.sternAn(fach().fortschritt, id);
+      sternBlitz(e.clientX, e.clientY, an);
+      sternUmschalten(id, an);
+      return;
+    }
+    letzterTipp = { t: e.timeStamp, x: e.clientX, y: e.clientY };
+  });
+  document.addEventListener('pointercancel', e => {
+    if (!wisch || e.pointerId !== wisch.id) return;
+    wisch = null;
+    zurueckfedern();
+  });
+  // Den einen Klick schlucken, den ein Browser nach einem Wischen noch schicken könnte; die Sperre fällt beim ersten
+  // Klick, beim nächsten Fingerdruck oder nach 350 ms. performance.now statt Zeitstempeln der Ereignisse, die je
+  // Gerät anders zählen
+  document.addEventListener('click', e => {
+    if (schlucken && performance.now() - schlucken < 350) { e.stopPropagation(); e.preventDefault(); }
+    schlucken = 0;
+  }, true);
+
+  function loslassen(w) {
+    schlucken = performance.now();
+    clearTimeout(schluckUhr);
+    schluckUhr = setTimeout(() => { schlucken = 0; }, 350);
+    const a = w.spur[0];
+    const b = w.spur[w.spur.length - 1];
+    // Schwung in px je ms, negativ = nach links
+    const v = a && b && b.t > a.t ? (b.x - a.x) / (b.t - a.t) : 0;
+    const weit = Math.abs(w.dx) > window.innerWidth * 0.3 || (Math.abs(w.dx) > 40 && Math.abs(v) > 0.4 && Math.sign(v) === Math.sign(w.dx));
+    if (weit && aufFrage() && kannWeiter(w.dx)) wischAbschliessen(w.dx < 0, Math.abs(w.dx), Math.abs(v));
+    else zurueckfedern();
+  }
+  function zurueckfedern() {
+    if (!app.style.transform) return;
+    app.style.transition = 'transform 320ms cubic-bezier(.22, 1, .36, 1)';
+    app.style.transform = '';
+    clearTimeout(wischUhr);
+    wischUhr = setTimeout(() => { app.style.transition = ''; }, 360);
+  }
+  // Nächste oder vorige Frage nach dem Wischen. Kopie und neue Karte gleiten gleich lang (160–300 ms nach dem
+  // Schwung), die neue startet an der Kante der Kopie, so bleibt keine Lücke. Aufgeräumt wird über eine Uhr, nicht
+  // über transitionend, das bei abgebrochenen Übergängen ausbleiben kann
+  function wischAbschliessen(vor, weg, schwung) {
+    const breite = window.innerWidth;
+    const rest = Math.max(0, breite - weg);
+    const s = vor ? -1 : 1;
+    const dauer = bewegungAus() ? 0 : Math.round(Math.max(160, Math.min(300, rest / Math.max(schwung, 0.8))));
+    // cloneNode kopiert nur den Aufbau, keine Ereignisbehandler; IDs raus, damit die Statuszeile eindeutig bleibt.
+    // Die gemessene Lage enthält schon die Verschiebung durch den Finger (s * weg), die Kopie bekommt sie über
+    // transform, ihre Grundlage ist deshalb die Karte in Ruhe
+    const r = app.getBoundingClientRect();
+    const links = r.left - s * weg;
+    const kopie = dauer ? app.cloneNode(true) : null;
+    runde.pos += vor ? 1 : -1;
+    richtung = 'still';
+    zeige('frage', {}, true);
+    if (!kopie) return;
+    kopie.removeAttribute('id');
+    kopie.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
+    kopie.className = 'wisch-kopie';
+    kopie.setAttribute('aria-hidden', 'true');
+    kopie.inert = true;
+    kopie.style.top = `${r.top}px`;
+    kopie.style.left = `${links}px`;
+    kopie.style.width = `${r.width}px`;
+    kopie.style.transform = `translateX(${s * weg}px)`;
+    document.body.append(kopie);
+    wischKopie = kopie;
+    app.style.transition = 'none';
+    app.style.transform = `translateX(${-s * rest}px)`;
+    // Lesen von offsetWidth zwingt den Browser, die Startlage zu berechnen, sonst gäbe es keinen Übergang
+    void app.offsetWidth;
+    const art = `transform ${dauer}ms cubic-bezier(.22, 1, .36, 1)`;
+    kopie.style.transition = art;
+    app.style.transition = art;
+    kopie.style.transform = `translateX(${s * breite}px)`;
+    app.style.transform = '';
+    gleitet = true;
+    clearTimeout(wischUhr);
+    wischUhr = setTimeout(wischAufraeumen, dauer + 60);
+  }
+  // Kopie entfernen, Karte in Ruhe; auch beim Aufbau jedes Bildschirms, falls mitten im Gleiten gewechselt wird
+  function wischAufraeumen() {
+    clearTimeout(wischUhr);
+    if (wischKopie) { wischKopie.remove(); wischKopie = null; }
+    gleitet = false;
+    app.style.transition = '';
+    app.style.transform = '';
+  }
+  // Rückmeldung zum Doppeltipp an der Stelle des Fingers, denn der Stern oben ist bei langen Fragen weggescrollt.
+  // Bei reduzierter Bewegung steht das Zeichen kurz still da
+  function sternBlitz(x, y, an) {
+    const s = el('div', { class: 'stern-blitz' + (an ? ' an' : ''), 'aria-hidden': 'true', text: an ? '★' : '☆' });
+    s.style.left = `${x}px`;
+    s.style.top = `${y}px`;
+    document.body.append(s);
+    setTimeout(() => s.remove(), 700);
   }
 
   // Runde verlassen: Thema und Sammlungen direkt zurück zur vorigen Seite (beim Thema also zum Thema),
