@@ -13,7 +13,7 @@ Ablauf:
    Handys sehen und das Handy danach die des Laptops. Konsolenfehler und HTTP-Fehler zählen als Fehler.
 
 Nicht im CI (kein test_ im Namen): braucht Chrome, Playwright und die Drive-Dateien.
-Aufruf: python tests/pruefstand.py [--alt v1.22] [--sichtbar] [--nur mibi innere]
+Aufruf: python tests/pruefstand.py [--alt v1.23] [--sichtbar] [--nur mibi innere]
 """
 import argparse
 import base64
@@ -690,7 +690,7 @@ def abgleichen(g, faecher, wo):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--alt', default='v1.22', help='Git-Tag der Fassung, die Emil gerade benutzt')
+    ap.add_argument('--alt', default='v1.23', help='Git-Tag der Fassung, die gerade live ist')
     ap.add_argument('--sichtbar', action='store_true')
     ap.add_argument('--nur', nargs='*', help='nur diese Fächer durchkreuzen (IDs), für schnelle Läufe')
     arg = ap.parse_args()
