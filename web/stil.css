@@ -148,6 +148,28 @@ p { margin: 0; }
 /* Marathon unter den Themen: Name links, gekreuzt von allen rechts */
 .knopf.marathon { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 650; }
 .marathon-stand { color: var(--leise); font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; }
+/* Heute falsch: wie Marathon, Name links, Zahl rechts */
+.knopf.heute { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 650; }
+.heute-zahl { font-size: 19px; font-variant-numeric: tabular-nums; }
+/* Ringe wie die Aktivitätsringe bei Apple: außen gekreuzt im Akzent, innen richtig in Grün, Spur blass darunter */
+.ringe { display: flex; align-items: center; gap: 18px; padding: 2px 0; }
+.ringe svg { width: 80px; height: 80px; flex: none; }
+.ringe circle { fill: none; stroke-width: 12; }
+.ringe .spur { opacity: .2; }
+.ringe .bogen { stroke-linecap: round; }
+.ringe .bogen.null { stroke-linecap: butt; }
+.ring-kreuz { stroke: var(--akzent); color: var(--akzent); }
+.ring-richtig { stroke: var(--gut); color: var(--gut); }
+.ring-zahlen { display: flex; flex-direction: column; gap: 6px; }
+.ring-zeile { display: flex; flex-direction: column; line-height: 1.15; }
+.ring-name { font-size: 13px; font-weight: 650; }
+.ring-wert { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.ring-von { font-size: 15px; font-weight: 500; color: var(--leise); }
+/* Frage: Die Seite scrollt nur senkrecht, seitlich gehört der Finger dem Wischen (app.js) */
+html[data-bild="frage"], html[data-bild="frage"] body { touch-action: pan-y pinch-zoom; }
+/* Rückmeldung zum Doppeltipp: Stern an der Stelle des Fingers */
+.stern-blitz { position: fixed; z-index: 10; width: 80px; height: 80px; margin: -40px 0 0 -40px; display: flex; align-items: center; justify-content: center; font-size: 56px; line-height: 1; color: var(--leise); pointer-events: none; }
+.stern-blitz.an { color: var(--stern); }
 
 /* ---------- Bewegung: nur als Antwort auf Tippen, kurz, einmal je Aktion ---------- */
 /* Kein grauer Tipp-Blitz von Android, kein Markieren beim langen Drücken, kein Warten auf Doppeltipp */
@@ -190,7 +212,10 @@ body { overflow-x: clip; }
   .option.gewaehlt.frisch { animation: gewaehlt 200ms ease-out; }
   /* Stern und Haken ploppen beim Setzen */
   .stern.an.frisch, .haken.an.frisch .kasten { animation: ploppen 460ms cubic-bezier(.3, 1.6, .5, 1); }
+  /* Doppeltipp: Stern ploppt auf und verfliegt */
+  .stern-blitz { animation: blitz 650ms cubic-bezier(.2, .8, .2, 1) forwards; }
 }
+@keyframes blitz { 0% { opacity: 0; transform: scale(.5); } 25% { opacity: 1; transform: scale(1.12); } 55% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(.9) translateY(-14px); } }
 @keyframes rein-vor { from { opacity: 0; transform: translateX(18px); } }
 @keyframes rein-zurueck { from { opacity: 0; transform: translateX(-18px); } }
 @keyframes rein-auf { from { opacity: 0; } }
