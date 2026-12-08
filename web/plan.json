@@ -1,19 +1,19 @@
 {
  "format": 1,
  "stand": "2026-12-05",
- "routine": "Jeden Morgen zuerst ein Block, 90 min Untergrenze, in Pomodoros. Ab Mo 07.12. ist das Innere, an freien Tagen kommt ein zweiter Block für das Fach daneben",
+ "routine": "Morgens zuerst 90 min Innere in Pomodoros, an freien Tagen ein zweiter Block",
  "wochen": [
   {"fach": "mibi", "bis": "2026-11-29", "themen": [37, 27, 14, 15, 28], "extra": ["Fall: HIV-Erstdiagnose"]},
   {"fach": "mibi", "bis": "2026-12-06", "themen": [19, 20, 21, 22, 24, 25, 29, 30, 33, 38], "extra": ["Fall: Meningitis bei einer Studentin"]},
   {"fach": "mibi", "bis": "2026-12-13", "themen": [34, 35, 36], "extra": ["Probeklausur 1"]},
   {"fach": "mibi", "bis": "2027-01-31", "themen": [], "extra": [
-   "**Meditricks zu allen genannten Erregern,** am Stück, wenn die Energie fehlt. Ohne Hepatitis und CMV (gerade gesehen) und ohne Themen 2, 6, 7 (in der App abgehakt)",
-   "**Darm:** Salmonellen, Shigellen, Yersinien, Campylobacter, Cholera, H. pylori, E. coli mit EHEC und HUS, Klebsiellen, Proteus, Pseudomonas",
-   "**Kokken:** Staphylokokken, Streptokokken A und B, Pneumokokken, Enterokokken, Meningokokken, Gonokokken",
-   "**Sporenbildner und Co.:** C. difficile, Tetanus, Botulismus, Gasbrand, Milzbrand, B. cereus, Listerien, Diphtherie",
-   "**Mykobakterien, Spirochäten, Zoonosen:** Tuberkulose, NTM, Lepra, Syphilis, Borreliose, Leptospirose, Tularämie",
-   "**Viren:** HIV, HSV, VZV, EBV, HHV-6 und 8, Influenza, RSV, SARS-CoV-2, Noro, Rota, Röteln, Ringelröteln, Dengue, Gelbfieber, Virusaufbau",
-   "**Parasiten:** Malaria, Toxoplasmose, Echinokokkus, Bandwürmer, Spulwurm, Madenwurm, Hakenwurm, Giardia, Trichinen, Leishmaniose"
+   "**Meditricks**",
+   "**Darm:** Salmonellose, Typhus, Shigellose, Yersiniose, Campylobacter, Cholera, H. pylori, E. coli, EHEC und HUS",
+   "**Kokken:** Scharlach, Pneumokokken, Gonorrhoe, Meningitis 3",
+   "**Sporenbildner:** CDAD, Tetanus, Botulismus, Milzbrand, Listeriose, Diphtherie",
+   "**Mykobakterien, Spirochäten:** Tuberkulose, NTM/MOTT, Syphilis, Borreliose, Leptospirose, Tularämie",
+   "**Viren:** HIV, HSV, Varizellen, Herpes zoster, EBV, Dreitagefieber, Influenza, COVID-19, Norovirus, Röteln, Ringelröteln, Dengue, Gelbfieber, Viren 1",
+   "**Parasiten:** Malaria, Toxoplasmose, Echinokokkose, Taenia, Ascaris, Oxyuriasis, Ankylostoma, Giardiasis, Trichinella, Leishmaniose"
   ]},
   {"fach": "innere", "bis": "2026-12-13", "themen": [2, 9, 17, 19, 36, 40, 41], "extra": ["Fall: Ikterus nach Asienreise"]},
   {"fach": "innere", "bis": "2026-12-20", "themen": [1, 7, 11, 32, 38, 42], "extra": ["Fallvorstellung Kinder dreimal laut, mit Aufnahme"]},
@@ -32,12 +32,7 @@
   {"fach": "umwelt", "bis": "2027-01-24", "themen": [1, 2, 3, 4, 5, 6]},
   {"fach": "umwelt", "bis": "2027-01-31", "themen": [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]}
  ],
- "hinweise": {
-  "mibi": "Es zählt die Marke am Sonntag. Ab Mo 07.12. nur noch im zweiten Block, morgens zuerst Innere. Malaria, Spirochäten und konnatale Infektionen bleiben trotz Stufe C: im M2 Dauerbrenner. Bei Rückstand fällt Virologische Grundlagen (35) zuerst weg",
-  "innere": "Ab Mo 07.12. jeden Morgen der erste Block, Reihenfolge wie Weiter im Plan. Größtes M2-Fach, deshalb die längste Strecke. Die C-Themen bleiben, fast alle sind im M2 dran. Bei Rückstand fällt nur MDS (44) weg",
-  "humgen": "Vor dem Seminar alle A-Themen und die Formalgenetik, im Seminar je Tag das Skript des nächsten Moduls mit seinen Themen. Bei Rückstand fällt Multifaktorielle Erkrankungen (19) zuerst weg, Diagnostische Methoden (20) bleibt: im M2 sehr oft",
-  "umwelt": "Nach dem Seminar in zehn Tagen, 90 % Altfragen. Probeklausur 1 und ✗ im Puffer bis So 07.02. Bei Rückstand fällt Psychosomatik (20) zuerst weg, Haut und Asbest bleiben"
- },
+ "hinweise": {},
  "nachholen": [
   "**Pharmakologie zuerst:** Schmerztherapie, Antikonvulsiva, Biologika und Antikörper, Magen-Darm",
   "Pathologie, Urologie",
