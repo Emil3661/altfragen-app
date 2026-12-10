@@ -13,6 +13,7 @@ Alle im Ordner `Altfragen-App`, angelegt vom Werkzeug `veroeffentlichen.py` übe
 | `fortschritt-<fach>.json` | `fortschritt` | App, Werkzeug legt leer an |
 | Lernskript `.md` | `lernskript` | App und Google Docs |
 | `hunt.json` | `hunt` | App, Werkzeug legt leer an |
+| `plan.json` | `plan` | Werkzeug, App liest nur |
 
 ### altfragen-app.json
 
@@ -22,13 +23,14 @@ Alle im Ordner `Altfragen-App`, angelegt vom Werkzeug `veroeffentlichen.py` übe
   "faecher": [
     {"id": "mibi", "name": "MiBi Teil 1", "fragen": "<fileId>", "fortschritt": "<fileId>", "lernskript": "<fileId>|null"}
   ],
-  "hunt": "<fileId>"
+  "hunt": "<fileId>",
+  "plan": "<fileId>"
 }
 ```
 
 ### Hunt: plan.json und hunt.json
 
-- `web/plan.json` liegt im Repo, kommt mit jeder Veröffentlichung und wird nur gelesen: `wochen` (`fach`, `bis` JJJJ-MM-TT, `themen` = Ränge, `extra`), `hinweise` je Fach, `nachholen`, `nachholenHinweis`, `bisFebruar` (`wann`, `was`), `bisM2`, `wuensche`, `routine`. Ein Thema gilt als durch, wenn jede Frage einmal beantwortet ist; vergangene Wochen ohne offenes Thema fallen weg
+- `plan.json` liegt auf Drive (Rolle `plan`, ID in der Konfiguration unter `plan`), nie im Repo, und wird nur gelesen. Die App lädt ihn neu, wenn sich die Änderungszeit ändert, sonst gilt die Fassung im Gerät. Inhalt: `wochen` (`fach`, `bis` JJJJ-MM-TT, `themen` = Ränge, `extra`), `hinweise` je Fach, `nachholen`, `nachholenHinweis`, `bisFebruar` (`wann`, `was`), `bisM2`, `wuensche`, `routine`. Ein Thema gilt als durch, wenn jede Frage einmal beantwortet ist; vergangene Wochen ohne offenes Thema fallen weg
 - `hunt.json` auf Drive hält die Lernwünsche aus der App: `{"format": 1, "wuensche": {"<id>": {"text": "…", "zeit": "<ISO>", "erstellt": "<ISO>|fehlt", "geloescht": "<ISO>|fehlt"}}}`. Zusammenführen je ID: gelöscht gewinnt immer, sonst die spätere `zeit`. Ein Fehler beim Abgleich der Lernwünsche hält den Abgleich der Fächer nicht auf
 - Ändern nur mit `veroeffentlichen.py wunsch <id> "<text>"`: neue `zeit`, damit die geänderte Fassung beim Abgleich gewinnt, auch gegen ältere Fassungen der App; `erstellt` behält die alte `zeit`, danach sortiert die Liste
 

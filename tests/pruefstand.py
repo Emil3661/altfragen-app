@@ -40,6 +40,7 @@ ARBEIT = REPO / 'build' / '_pruefstand'
 FERN = ARBEIT / 'fern'
 BILDER = ARBEIT / 'bilder'
 DRIVE_APP = Path('G:/Meine Ablage/01 Studium/Organisation/Altfragen-App')
+PLAN_QUELLE = Path.home() / 'altfragen_work' / 'app_quellen' / 'plan.json'
 PORT = 8765
 ADRESSE = f'http://localhost:{PORT}/'
 # Was der Server gerade ausliefert und ob „Drive“ Schreiben ablehnt (wie ein Ausfall)
@@ -127,8 +128,15 @@ def daten_vorbereiten():
         faecher.append({'id': f['id'], 'name': f['name'], 'fragen': f'fragen-{f["id"]}.json',
                         'fortschritt': f'fortschritt-{f["id"]}.json', 'lernskript': None})
     shutil.copy(DRIVE_APP / 'hunt.json', FERN / 'hunt.json')
-    (FERN / 'altfragen-app.json').write_text(json.dumps({'format': 1, 'faecher': faecher, 'hunt': 'hunt.json'},
-                                                        ensure_ascii=False), 'utf-8')
+    # Lernplan: die Fassung auf Drive, sonst die lokale Quelle, sonst die letzte aus dem Repo (vor dem Umzug nach Drive)
+    quelle = next((q for q in (DRIVE_APP / 'plan.json', PLAN_QUELLE) if q.exists()), None)
+    if quelle:
+        shutil.copy(quelle, FERN / 'plan.json')
+    else:
+        roh = subprocess.run(['git', '-C', str(REPO), 'show', 'origin/main:web/plan.json'], capture_output=True, check=True)
+        (FERN / 'plan.json').write_bytes(roh.stdout)
+    (FERN / 'altfragen-app.json').write_text(json.dumps({'format': 1, 'faecher': faecher, 'hunt': 'hunt.json',
+                                                         'plan': 'plan.json'}, ensure_ascii=False), 'utf-8')
     return faecher
 
 
@@ -709,6 +717,10 @@ def rundgang(g):
         # Der Knopf Probeklausur trägt bei einem pausierten Durchgang „pausiert“ in einer zweiten Zeile
         p.locator('button', has_text=re.compile('^' + knopf)).first.click()
         p.wait_for_selector(warte)
+        if knopf == 'Hunt':
+            # Der Lernplan kommt über den Abgleich von „Drive“, nicht von der Seite
+            expect(p.locator('text=Lernplan noch nicht geladen')).to_have_count(0, timeout=20000)
+            pruefe(p.locator('text=Lernplan nicht von Drive geladen').count() == 0, 'Hunt: Lernplan-Fehler')
         g.breite_ok(knopf)
         p.click('.kopf .zurueck')
     g.start()

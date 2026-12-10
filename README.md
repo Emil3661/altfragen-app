@@ -15,7 +15,9 @@ Das Repo enthält nur Code. Fragen und Lernstand liegen auf Google Drive und wer
 
 ## Zugriff
 
-Anmeldung mit Google, Berechtigung `drive.file`: Die App sieht nur Dateien, die das Projekt selbst angelegt hat. Der Zugang gilt eine Stunde und liegt im Browser, damit er ein Schließen der App übersteht. Danach erneuert ihn der nächste Tipp in der App: Mit dem gemerkten Konto als Hinweis öffnet Google nur kurz ein Fenster, das sich selbst schließt. Ohne Netz läuft die App mit dem zuletzt geladenen Stand weiter.
+Anmeldung mit Google, Berechtigung `drive.file`: Die App sieht nur Dateien, die das Projekt selbst angelegt hat. Der Zugang gilt eine Stunde und liegt nur im Arbeitsspeicher, nie im Browserspeicher, den andere Seiten unter github.io mitlesen könnten. Nach Ablauf oder dem Schließen der App erneuert ihn der nächste Tipp: Mit dem gemerkten Konto als Hinweis öffnet Google nur kurz ein Fenster, das sich selbst schließt. Ohne Netz läuft die App mit dem zuletzt geladenen Stand weiter.
+
+Der Lernplan für Hunt (`plan.json`) liegt wie Fragen und Lernstand auf Drive, nicht auf der öffentlichen Seite: lokal pflegen in `altfragen_work/app_quellen/plan.json`, hochladen mit `python werkzeug/veroeffentlichen.py plan`.
 
 ## Abgleich mit dem Lernskript
 

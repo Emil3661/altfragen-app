@@ -1,11 +1,13 @@
-// Anmeldung mit Google und Zugriff auf Drive, nur für Dateien, die die Anwendung JARVIS angelegt hat (drive.file).
-// Der Zugriffsschlüssel gilt eine Stunde und liegt im Browser (localStorage), damit er ein Schließen und
-// Wiederöffnen der App übersteht. Dazu wird das Konto gemerkt: Mit ihm als Hinweis öffnet Google beim Erneuern
-// nur ein kurzes Fenster ohne Kontoauswahl, das sich selbst schließt. Browser erlauben das nur nach einer Berührung.
+// Anmeldung mit Google und Zugriff auf Drive, nur für Dateien, die das Cloud-Projekt der App angelegt hat (drive.file).
+// Der Zugriffsschlüssel gilt eine Stunde und liegt nur im Arbeitsspeicher: Andere Seiten unter derselben Adresse
+// (github.io) können localStorage mitlesen, den Arbeitsspeicher nicht. Nach dem Schließen der App fehlt er, der
+// nächste Tipp holt einen neuen. Dafür wird nur das Konto gemerkt: Mit ihm als Hinweis öffnet Google ein kurzes
+// Fenster ohne Kontoauswahl, das sich selbst schließt. Browser erlauben das nur nach einer Berührung.
 const Drive = (() => {
   const API = 'https://www.googleapis.com/drive/v3';
   const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
-  const MERKER = 'altfragen_zugang';
+  // Hier lag der Schlüssel in älteren Fassungen; wird beim Start gelöscht
+  const MERKER_ALT = 'altfragen_zugang';
   const KONTO = 'altfragen_konto';
   // So lange wartet eine Anmeldung auf Google, danach gilt sie als abgebrochen
   const ANMELDUNG_MAX_MS = 2 * 60 * 1000;
@@ -18,15 +20,11 @@ const Drive = (() => {
   let epoche = 0;
   let anfrageEpoche = 0;
 
+  try { localStorage.removeItem(MERKER_ALT); } catch (e) { /* ohne Speicher gibt es nichts zu löschen */ }
+
   const konto = () => { try { return localStorage.getItem(KONTO) || ''; } catch (e) { return ''; } };
-  function gespeichert() {
-    try { return JSON.parse(localStorage.getItem(MERKER) || 'null'); } catch (e) { return null; }
-  }
   function zugangMerken(z) {
     zugang = z;
-    try {
-      if (z) localStorage.setItem(MERKER, JSON.stringify(z)); else localStorage.removeItem(MERKER);
-    } catch (e) { /* ohne Speicher gilt der Schlüssel nur bis zum Neuladen */ }
   }
   // Die Mailadresse des angemeldeten Kontos, als Hinweis für Google beim nächsten Erneuern
   async function kontoMerken() {
@@ -37,16 +35,12 @@ const Drive = (() => {
     } catch (f) { /* ohne Konto fragt Google beim nächsten Mal nach dem Konto */ }
   }
 
-  // Gilt der Schlüssel noch mindestens eine Minute? Wenn nicht, den gespeicherten lesen:
-  // Ein anderer Tab der App kann ihn inzwischen erneuert haben
+  // Gilt der Schlüssel noch mindestens eine Minute?
   function frisch(z) {
     return !!(z && z.token && z.ablauf - Date.now() > 60 * 1000);
   }
   function gueltig() {
-    if (frisch(zugang)) return true;
-    const g = gespeichert();
-    if (frisch(g)) { zugang = g; return true; }
-    return false;
+    return frisch(zugang);
   }
 
   // Google-Skript laden und den Token-Client anlegen. Ohne Netz bleibt die App benutzbar, nur ohne Abgleich.
@@ -131,8 +125,8 @@ const Drive = (() => {
     nachAnmeldung = f;
   }
 
-  // Eine Anfrage an Drive. 401 = Schlüssel abgelaufen: verwerfen, damit die App neu fragt.
-  // Gespeichert gelöscht wird er nur, wenn dort noch derselbe steht, nicht ein neuerer aus einem anderen Tab.
+  // Eine Anfrage an Drive. 401 = Schlüssel abgelaufen: verwerfen, damit die App neu fragt, aber nur, wenn
+  // inzwischen kein neuerer angekommen ist.
   // Vorübergehende Fehler (Netz weg: fetch wirft TypeError „Failed to fetch“; Drive überlastet: 429, 5xx) still
   // wiederholen, nach 1,5 und 4 Sekunden. wiederholen = false für Schreiben, das vorher den Stand der Datei
   // geprüft hat (Lernskript): Eine späte Wiederholung könnte inzwischen in Docs gesetzte Haken überschreiben.
@@ -153,11 +147,7 @@ const Drive = (() => {
     if (!gueltig()) { const e = new Error('nicht angemeldet'); e.code = 401; throw e; }
     const benutzt = zugang.token;
     const antwort = await fetch(url, { ...optionen, headers: { ...(optionen.headers || {}), Authorization: 'Bearer ' + benutzt } });
-    if (antwort.status === 401) {
-      const g = gespeichert();
-      if (!g || g.token === benutzt) zugangMerken(null);
-      else if (zugang && zugang.token === benutzt) zugang = null;
-    }
+    if (antwort.status === 401 && zugang && zugang.token === benutzt) zugangMerken(null);
     if (!antwort.ok) {
       let text = '';
       try { text = (await antwort.json()).error.message; } catch (e) { text = antwort.statusText; }

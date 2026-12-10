@@ -6,7 +6,7 @@
   const M = Markdown;
   const D = Drive;
   const BEREICH = 'https://www.googleapis.com/auth/drive.file';
-  const VERSION = '1.24';
+  const VERSION = '1.25';
 
   // ---------- Ablage im Browser (IndexedDB) ----------
   // Schlüssel-Wert-Speicher: konfig, fragen:<fach>, fortschritt:<fach>. Größer als localStorage erlaubt.
@@ -59,10 +59,10 @@
   // ---------- Zustand ----------
   let konfig = null;
   const faecher = {};
-  const sync = { laeuft: false, nochmal: false, zeit: null, fehler: '', hinweis: '', kurz: '', lesefehler: {}, offen: false, fehlversuche: 0, dauerhaft: false, huntFehler: '' };
+  const sync = { laeuft: false, nochmal: false, zeit: null, fehler: '', hinweis: '', kurz: '', lesefehler: {}, offen: false, fehlversuche: 0, dauerhaft: false, huntFehler: '', planFehler: '' };
   let einstellungen = { rundeGroesse: 20 };
   let aktivFach = null;
-  // Hunt: Lernplan aus plan.json (nur lesen) und eigene Lernwünsche (im Gerät, abgeglichen mit Drive)
+  // Hunt: Lernplan aus plan.json auf Drive (nur lesen) und eigene Lernwünsche (im Gerät, abgeglichen mit Drive)
   let plan = null;
   let hunt = null;
   let runde = null;
@@ -214,17 +214,23 @@
     aktivFach = localStorage.getItem('altfragen_fach');
     if (!faecher[aktivFach]) aktivFach = Object.keys(faecher)[0] || null;
     hunt = (await Ablage.holen('hunt')) || K.leererHunt();
-    planLaden();
+    const p = await Ablage.holen('plan');
+    plan = p ? p.daten : null;
   }
-  // Lernplan für Hunt: plan.json liegt neben der App und kommt mit jeder Veröffentlichung, offline aus dem
-  // Service Worker. Kommt er an, während Hunt offen ist, wird Hunt neu gezeichnet
-  async function planLaden() {
-    try {
-      const r = await fetch('plan.json', { cache: 'no-cache' });
-      if (r.ok) plan = await r.json();
-    } catch (e) { /* ohne Netz und ohne gespeicherte Fassung bleibt der Plan leer */ }
+  // Lernplan für Hunt: plan.json liegt auf Drive (konfig.plan), nicht auf der öffentlichen Seite. Neu geladen
+  // wird nur, wenn Drive eine andere Änderungszeit meldet als die gespeicherte Fassung; die gilt auch offline.
+  // Kommt ein neuer Plan, während Hunt offen ist, wird Hunt neu gezeichnet
+  async function planAbgleichen(id) {
+    const m = await D.metadaten(id);
+    const da = await Ablage.holen('plan');
+    if (da && da.zeit === m.modifiedTime) return;
+    const daten = JSON.parse(await D.lesen(id));
+    await Ablage.setzen('plan', { zeit: m.modifiedTime, daten });
+    plan = daten;
+    // Nicht neu zeichnen, während ein Lernwunsch getippt wird, sonst ist der Text weg; der Plan erscheint beim nächsten Öffnen
     const s = stapel[stapel.length - 1];
-    if (s && s.name === 'hunt') zeichnen(true);
+    const tippt = document.activeElement && document.activeElement.classList.contains('eingabe');
+    if (s && s.name === 'hunt' && !tippt) zeichnen(true);
   }
   // Speichern mischt mit dem, was ein anderer Tab der App inzwischen gespeichert hat.
   // Danach noch einmal mit dem Speicher vereinigen, damit Antworten aus der Wartezeit bleiben.
@@ -280,6 +286,10 @@
       // sich nur in Hunt; die Wünsche bleiben im Gerät und gehen beim nächsten Abgleich mit
       if (konfig.hunt) {
         try { await huntAbgleichen(konfig.hunt); sync.huntFehler = ''; } catch (e) { sync.huntFehler = still(e) ? '' : fehlerText(e); }
+      }
+      // Lernplan ebenso getrennt: Ohne ihn zeigt Hunt die zuletzt geladene Fassung
+      if (konfig.plan) {
+        try { await planAbgleichen(konfig.plan); sync.planFehler = ''; } catch (e) { sync.planFehler = still(e) ? '' : fehlerText(e); }
       }
       for (const fk of konfig.faecher) {
         try {
@@ -698,8 +708,9 @@
     if (sync.huntFehler) wuensche.append(el('p', { class: 'unter klein', text: `Nicht mit Drive abgeglichen (${sync.huntFehler}), die Wünsche bleiben im Gerät` }));
     teile.push(wuensche);
 
+    if (sync.planFehler) teile.push(el('p', { class: 'unter klein', text: `Lernplan nicht von Drive geladen (${sync.planFehler})${plan ? ', es gilt der zuletzt geladene' : ''}` }));
     if (!plan) {
-      teile.push(el('p', { class: 'unter', text: 'Lernplan noch nicht geladen, braucht einmal Netz.' }));
+      teile.push(el('p', { class: 'unter', text: 'Lernplan noch nicht geladen, braucht einmal Netz und Verbindung mit Drive.' }));
       teile.push(statusZeile());
       return teile;
     }
@@ -1934,7 +1945,7 @@
     } }, ...[10, 20, 30, 50].map(n => el('option', { value: n, selected: n === einstellungen.rundeGroesse || null, text: `${n} Fragen` })));
     teile.push(el('label', { class: 'feld' }, el('span', { text: 'Fragen je Runde aus ✗ und ☆' }), groesse));
     teile.push(el('h3', { text: 'Drive' }));
-    teile.push(el('p', { class: 'unter', text: D.gueltig() ? 'Verbunden. Der Zugang gilt eine Stunde und wird danach beim nächsten Tippen von selbst erneuert, Google blendet dafür kurz ein Fenster ein.' : 'Nicht verbunden.' }));
+    teile.push(el('p', { class: 'unter', text: D.gueltig() ? 'Verbunden. Der Zugang gilt eine Stunde oder bis die App geschlossen wird, danach erneuert ihn der nächste Tipp von selbst, Google blendet dafür kurz ein Fenster ein.' : 'Nicht verbunden.' }));
     teile.push(D.gueltig() ? knopf('Jetzt abgleichen', () => abgleich()) : verbindenKnopf('Verbinden', 'knopf'));
     for (const [id, fe] of Object.entries(sync.lesefehler)) {
       if (fe && fe.length) teile.push(el('p', { class: 'rot klein', text: `${faecher[id] ? faecher[id].daten.name : id}: im Lernskript nicht lesbar und übersprungen: ${fe.join(', ')}` }));

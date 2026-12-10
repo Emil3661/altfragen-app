@@ -8,6 +8,8 @@ Aufruf:
                                                     Bricht ab, wenn eine Frage-ID neuen Inhalt hätte (--erzwingen übergeht das)
   python veroeffentlichen.py lernskript <fach> <datei.md> <ordner-id>
                                                     Lernskript als neue JARVIS-Datei in den Ordner legen (einmalig je Fach)
+  python veroeffentlichen.py plan [datei]           Lernplan für Hunt hochladen (Standard: PLAN_QUELLE), beim ersten Mal anlegen
+                                                    und in die Konfiguration eintragen. Er liegt nur auf Drive, nicht auf der Seite
   python veroeffentlichen.py liste                  alle App-Dateien mit ID und Änderungszeit
   python veroeffentlichen.py hunt                   Lernwünsche aus der App mit ID
   python veroeffentlichen.py wunsch <id> "<text>"   Text eines Lernwunschs ersetzen (etwa auf ein Stichwort kürzen)
@@ -33,6 +35,8 @@ UPLOAD = "https://www.googleapis.com/upload/drive/v3"
 # Ordner "01 Studium/Organisation" auf Drive; darin entsteht der App-Ordner
 ORGANISATION = "1CyEGvc5L0Y5QJOWtN4rSdZIVZmqL6HQM"
 ORDNER_NAME = "Altfragen-App"
+# Lernplan für Hunt, lokal gepflegt und nie im öffentlichen Repo
+PLAN_QUELLE = Path.home() / "altfragen_work" / "app_quellen" / "plan.json"
 
 # Zugang aus dem Skill aufgaben übernehmen: dieselbe Client-Datei, derselbe erneuerbare Schlüssel.
 # Dazu faecher.py aus dem eigenen Ordner
@@ -188,7 +192,7 @@ def fragen_veroeffentlichen(faecher: list[str], erzwingen: bool = False) -> None
     konfig_schreiben(ordner)
 
 
-def konfig_schreiben(ordner: str) -> None:
+def konfig_schreiben(ordner: str, plan_id: str | None = None) -> None:
     """altfragen-app.json: welche Fächer es gibt und welche Datei-IDs dazugehören.
 
     Lernskripte in Google Docs gleicht die App nicht mehr ab, gelernt wird nur in der App: "lernskript" ist immer
@@ -202,14 +206,22 @@ def konfig_schreiben(ordner: str) -> None:
         eintraege.append({"id": fach, "name": name, "fragen": fr["id"], "fortschritt": fo["id"] if fo else None,
                           "lernskript": None})
     hunt = hunt_datei(ordner)
-    inhalt = json.dumps({"format": 1, "faecher": eintraege, "hunt": hunt["id"]}, ensure_ascii=False,
-                        indent=1).encode("utf-8")
+    inhalt = {"format": 1, "faecher": eintraege, "hunt": hunt["id"]}
+    # Den Lernplan nur eintragen, wenn es ihn schon gibt; angelegt wird er mit dem Befehl plan. plan_id kommt
+    # direkt nach dem Anlegen mit, weil die Drive-Suche eine frische Datei manchmal noch nicht findet
+    if not plan_id:
+        plan = einzeln(finden("plan"), "Plan")
+        plan_id = plan["id"] if plan else None
+    if plan_id:
+        inhalt["plan"] = plan_id
+    inhalt = json.dumps(inhalt, ensure_ascii=False, indent=1).encode("utf-8")
     da = einzeln(finden("config"), "Konfiguration")
     if da:
         ersetzen(da["id"], inhalt, "application/json")
     else:
         anlegen("altfragen-app.json", inhalt, "application/json", [ordner], {"altfragenApp": "config"})
-    print(f"Konfiguration: {len(eintraege)} Fächer, Hunt {hunt['id']}, ohne Lernskript-Abgleich")
+    print(f"Konfiguration: {len(eintraege)} Fächer, Hunt {hunt['id']}, Plan {plan_id or 'fehlt'}, "
+          "ohne Lernskript-Abgleich")
 
 
 def hunt_datei(ordner: str) -> dict:
@@ -264,6 +276,33 @@ def wunsch_aendern(wid: str, text: str) -> None:
     raise Fehler(f"{wid}: die App hat die Änderung dreimal überschrieben, später nochmal")
 
 
+def plan_veroeffentlichen(pfad: Path) -> None:
+    """plan.json prüfen und hochladen. Rein: lokale Datei. Raus: Datei auf Drive, Konfiguration mit ihrer ID.
+
+    Bricht ab, wenn die Datei fehlt oder kein JSON-Objekt mit format und einer Liste wochen ist, damit Hunt nie
+    einen kaputten Plan lädt. Die Konfiguration wird jedes Mal neu geschrieben, so heilt ein zweiter Aufruf einen
+    abgebrochenen ersten."""
+    if not pfad.is_file():
+        raise Fehler(f"{pfad} fehlt")
+    inhalt = pfad.read_bytes()
+    try:
+        daten = json.loads(inhalt)
+    except ValueError as e:
+        raise Fehler(f"{pfad} ist kein gültiges JSON: {e}") from e
+    if not isinstance(daten, dict) or "format" not in daten or not isinstance(daten.get("wochen"), list):
+        raise Fehler(f"{pfad} ist kein Lernplan (format oder Liste wochen fehlt)")
+    da = einzeln(finden("plan"), "Plan")
+    if da:
+        ersetzen(da["id"], inhalt, "application/json")
+        print(f"Plan ersetzt {da['id']}, {len(inhalt)} Bytes")
+        plan_id = da["id"]
+    else:
+        neu = anlegen("plan.json", inhalt, "application/json", [app_ordner()], {"altfragenApp": "plan"})
+        print(f"Plan angelegt {neu['id']}, {len(inhalt)} Bytes")
+        plan_id = neu["id"]
+    konfig_schreiben(app_ordner(), plan_id)
+
+
 def lernskript_anlegen(fach: str, pfad: str, ordner_id: str) -> None:
     """Lernskript als JARVIS-Datei anlegen, Inhalt byte-gleich zur lokalen Datei. Nur einmal je Fach."""
     if finden("lernskript", fach):
@@ -278,7 +317,7 @@ def lernskript_anlegen(fach: str, pfad: str, ordner_id: str) -> None:
 
 
 def liste() -> None:
-    for rolle in ("ordner", "config", "hunt", "fragen", "fortschritt", "lernskript"):
+    for rolle in ("ordner", "config", "hunt", "plan", "fragen", "fortschritt", "lernskript"):
         for d in finden(rolle):
             fach = (d.get("appProperties") or {}).get("fach", "")
             print(f"{rolle:12} {fach:7} {d['id']}  {d['modifiedTime']}  {d['name']}")
@@ -300,6 +339,8 @@ def main() -> None:
             lernskript_anlegen(sys.argv[2], sys.argv[3], sys.argv[4])
         elif befehl == ["liste"]:
             liste()
+        elif befehl == ["plan"] and len(sys.argv) <= 3:
+            plan_veroeffentlichen(Path(sys.argv[2]) if len(sys.argv) == 3 else PLAN_QUELLE)
         elif befehl == ["hunt"]:
             # --anlegen: hunt.json anlegen, falls sie fehlt, und in die Konfiguration eintragen
             if "--anlegen" in sys.argv:
