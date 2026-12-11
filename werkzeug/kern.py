@@ -9,6 +9,7 @@ Schreibweisen: [x for x in liste if bedingung] baut eine Liste, {..} ebenso eine
 Sortierschlüssel; next(durchlauf, None) liefert den ersten Treffer oder None.
 """
 import copy
+import json
 import math
 import re
 from datetime import UTC, date, datetime, timedelta, timezone
@@ -320,7 +321,7 @@ def letztes_ergebnis(frage, versuche):
 # ---------- Fortschritt ----------
 
 def leerer_fortschritt(fach):
-    return {'format': 1, 'fach': fach, 'versuche': {}, 'schritte': {}, 'sterne': {},
+    return {'format': 1, 'fach': fach, 'versuche': {}, 'schritte': {}, 'sterne': {}, 'proben': {},
             'md': {'zeit': None, 'basis': {}, 'ueberschrieben': {}}}
 
 
@@ -367,6 +368,8 @@ def vervollstaendigen(f, fach=None):
     g['schritte'] = dict(g.get('schritte') or {})
     sterne = g.get('sterne') if isinstance(g.get('sterne'), dict) else {}
     g['sterne'] = {qid: s for qid, s in sterne.items() if stern_brauchbar(s)}
+    proben = g.get('proben') if isinstance(g.get('proben'), dict) else {}
+    g['proben'] = {pid: _durchgang_glatt(d) for pid, d in proben.items() if durchgang_brauchbar(d) and d['id'] == pid}
     g['md'] = {**leer['md'], **(g.get('md') or {})}
     return _sterne_ableiten(g)
 
@@ -422,8 +425,106 @@ def zusammenfuehren(a, b):
             aus['sterne'][qid] = x
         else:
             aus['sterne'][qid] = x if x['wert'] else y
+    # Probeklausuren je Durchgang; ein Stand ohne proben (Fassung vor 1.24) löscht keinen
+    for pid in sorted(set(a['proben']) | set(b['proben'])):
+        x, y = a['proben'].get(pid), b['proben'].get(pid)
+        aus['proben'][pid] = y if not x else x if not y else _durchgang_mischen(x, y)
+    # Versuche einer zweiten Abgabe desselben Durchgangs gelten als zurückgenommen (Grabstein mit ihrer eigenen zeit)
+    doppelt = {vid for d in aus['proben'].values() for vid in d.get('doppelt', [])}
+    if doppelt:
+        for vs in aus['versuche'].values():
+            for i, v in enumerate(vs):
+                if v['id'] in doppelt and not v.get('geloescht'):
+                    vs[i] = {**v, 'geloescht': v['zeit']}
     aus['md'] = b['md'] if _spaeter(b['md'].get('zeit'), a['md'].get('zeit')) else a['md']
     return _sterne_ableiten(aus)
+
+
+# ---------- Probeklausur: Durchgänge ----------
+# Wie in kern.js: je Durchgang ein Eintrag in proben, Antworten und Flaggen je Frage mit eigener Zeit, rest in ms.
+# Die Werkzeuge schreiben keine Durchgänge, sie dürfen beim Zusammenführen nur keine verlieren
+
+FLAGGEN = ('rot', 'orange', 'gelb', 'gruen')
+
+
+def durchgang_brauchbar(d):
+    """Durchgang mit id, Name, Fragenliste, Restzeit als Zahl und lesbarer Änderungszeit."""
+    return (isinstance(d, dict) and isinstance(d.get('id'), str) and isinstance(d.get('name'), str)
+            and isinstance(d.get('fragen'), list) and isinstance(d.get('rest'), (int, float))
+            and not isinstance(d.get('rest'), bool) and math.isfinite(d['rest'])
+            and zeitpunkt(d.get('geaendert')) is not None)
+
+
+def _durchgang_glatt(d):
+    # Einträge je Frage ohne lesbare Zeit oder mit falschem Inhalt fallen weg, fehlende Teile werden leer ergänzt.
+    # pos: ganze Zahl, auch 2.0 (in JS nicht von 2 zu unterscheiden). doppelt nur, wenn nicht leer
+    def je(m, gut):
+        m = m if isinstance(m, dict) else {}
+        return {k: e for k, e in m.items() if isinstance(e, dict) and zeitpunkt(e.get('zeit')) is not None and gut(e)}
+    pos = d.get('pos')
+    ganz = isinstance(pos, (int, float)) and not isinstance(pos, bool) and math.isfinite(pos) and float(pos).is_integer()
+    aus = {**d, 'pos': int(pos) if ganz else 0,
+           'antworten': je(d.get('antworten'), lambda e: isinstance(e.get('wahl'), list)),
+           'flaggen': je(d.get('flaggen'), lambda e: 'farbe' in e and (e['farbe'] is None or e['farbe'] in FLAGGEN)),
+           'versuche': {k: v for k, v in d['versuche'].items() if isinstance(v, str)} if isinstance(d.get('versuche'), dict) else {},
+           'abgegeben': d.get('abgegeben') or None, 'abgebrochen': d.get('abgebrochen') or None}
+    aus.pop('doppelt', None)
+    doppelt = [x for x in d.get('doppelt', []) if isinstance(x, str)] if isinstance(d.get('doppelt'), list) else []
+    if doppelt:
+        aus['doppelt'] = doppelt
+    return aus
+
+
+def _json(x):
+    # Kompakter Text wie JSON.stringify, für den Gleichstand beim Vergleich
+    return json.dumps(x, ensure_ascii=False, separators=(',', ':'))
+
+
+def _juenger(x, y, feld):
+    # Eintrag mit späterem Zeitfeld, bei gleicher Zeit der mit kleinerem JSON: beide Richtungen ergeben dasselbe
+    if _spaeter(y.get(feld), x.get(feld)):
+        return y
+    if _spaeter(x.get(feld), y.get(feld)):
+        return x
+    return y if _json(y) < _json(x) else x
+
+
+def _durchgang_mischen(x, y):
+    """Zwei Fassungen eines Durchgangs vereinigen, Regeln wie durchgangMischen in kern.js."""
+    def frueh(p, q):
+        return (q or None) if not p else p if not q else (q if _spaeter(p, q) else p)
+    abgegeben = frueh(x['abgegeben'], y['abgegeben'])
+    abgebrochen = None if abgegeben else frueh(x['abgebrochen'], y['abgebrochen'])
+    neuer = _juenger(x, y, 'geaendert')
+
+    def je_frage(mx, my):
+        aus = {}
+        for k in sorted(set(mx) | set(my)):
+            kand = [e for e in (mx.get(k), my.get(k)) if e]
+            aus[k] = kand[0] if len(kand) == 1 else _juenger(kand[0], kand[1], 'zeit')
+        return aus
+    # Abgegeben ist eingefroren: alles aus der Fassung, deren Abgabe gilt; Versuche einer zweiten Abgabe nach doppelt
+    # Gleicher Zeitpunkt: die mit den kleineren Versuch-IDs, bei gleichen IDs ist es dieselbe Abgabe
+    def ids(d):
+        return _json(sorted(d['versuche'].values()))
+    if not abgegeben:
+        quelle = None
+    elif x['abgegeben'] != y['abgegeben']:
+        quelle = x if x['abgegeben'] == abgegeben else y
+    else:
+        quelle = neuer if ids(x) == ids(y) else y if ids(y) < ids(x) else x
+    gilt = set(quelle['versuche'].values()) if quelle else set()
+    alle = set(x.get('doppelt', [])) | set(y.get('doppelt', [])) | {v for d in (x, y) for v in d['versuche'].values()}
+    doppelt = sorted(v for v in alle if quelle and v not in gilt)
+    aus = {'id': neuer['id'], 'name': neuer['name'], 'fragen': list(neuer['fragen']), 'minuten': neuer.get('minuten'),
+           'start': neuer.get('start'), 'rest': min(x['rest'], y['rest']), 'pos': neuer['pos'],
+           'antworten': dict(quelle['antworten']) if quelle else je_frage(x['antworten'], y['antworten']),
+           'flaggen': dict(quelle['flaggen']) if quelle else je_frage(x['flaggen'], y['flaggen']),
+           'versuche': dict((quelle or neuer)['versuche']), 'abgegeben': abgegeben, 'abgebrochen': abgebrochen,
+           'geaendert': neuer['geaendert']}
+    if doppelt:
+        aus['doppelt'] = doppelt
+    return aus
 
 
 # ---------- Abgleich mit dem Lernskript ----------
@@ -613,3 +714,60 @@ def markiert_sammlung(daten, f):
     aus = [_sammel_eintrag(q, t, f, pos) for pos, (t, _) in enumerate(plan_liste(daten)) for q in t['fragen']
            if stern_an(f, q['id'])]
     return sorted(aus, key=_nach_uebung)
+
+
+# ---------- Lernwünsche (hunt.json) ----------
+
+def wuensche_zusammenfuehren(a, b):
+    """Zwei Stände von hunt.json je ID vereinigen, wie wuenscheZusammenfuehren in kern.js.
+
+    Ein gelöschter Eintrag gewinnt immer, sonst der mit späterer zeit, bei Gleichstand der mit kleinerem JSON.
+    """
+    wa = (a or {}).get('wuensche') or {}
+    wb = (b or {}).get('wuensche') or {}
+    aus = {'format': 1, 'wuensche': {}}
+    for wid in sorted(set(wa) | set(wb)):
+        x, y = wa.get(wid), wb.get(wid)
+        if not x or not y:
+            aus['wuensche'][wid] = dict(x or y)
+            continue
+        rx = (1 if x.get('geloescht') else 0, _ms(x.get('zeit')))
+        ry = (1 if y.get('geloescht') else 0, _ms(y.get('zeit')))
+        y_gewinnt = ry > rx if ry != rx else _json(y) < _json(x)
+        aus['wuensche'][wid] = dict(y if y_gewinnt else x)
+    return aus
+
+
+def wunsch_aendern(h, wid, text, jetzt):
+    """Text eines Lernwunschs ersetzen, Regel in FORMAT.md (Hunt). zeit wird jetzt, mindestens 1 ms nach der alten,
+    falls die Uhr des Handys vorging.
+
+    Rein: Stand von hunt.json, ID, neuer Text, jetzt als ISO-Zeit. Raus: neuer Stand, der alte bleibt unverändert.
+    ValueError, wenn die ID fehlt, der Wunsch entfernt ist oder der Text leer.
+    """
+    aus = copy.deepcopy(h or {'format': 1, 'wuensche': {}})
+    w = (aus.get('wuensche') or {}).get(wid)
+    if not w:
+        raise ValueError(f'Lernwunsch {wid} gibt es nicht')
+    if w.get('geloescht'):
+        raise ValueError(f'Lernwunsch {wid} ist entfernt')
+    text = ' '.join(str(text or '').split())
+    if not text:
+        raise ValueError('leerer Text')
+    if text == w.get('text'):
+        return aus
+    alt = zeitpunkt(w.get('zeit'))
+    if alt is not None and zeitpunkt(jetzt) <= alt:
+        jetzt = (alt + timedelta(milliseconds=1)).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
+    aus['wuensche'][wid] = {'text': text, 'zeit': jetzt, 'erstellt': w.get('erstellt') or w.get('zeit')}
+    return aus
+
+
+def wuensche_liste(h):
+    """Nicht entfernte Lernwünsche, zuerst notierte zuerst (erstellt, sonst zeit), wie wuenscheListe in kern.js.
+
+    Raus: [{'id', 'text', 'zeit'}].
+    """
+    offen = [(wid, w) for wid, w in ((h or {}).get('wuensche') or {}).items() if not w.get('geloescht') and w.get('text')]
+    offen.sort(key=lambda x: (str(x[1].get('erstellt') or x[1].get('zeit')), x[0]))
+    return [{'id': wid, 'text': w['text'], 'zeit': w.get('zeit')} for wid, w in offen]

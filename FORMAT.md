@@ -29,7 +29,8 @@ Alle im Ordner `Altfragen-App`, angelegt vom Werkzeug `veroeffentlichen.py` übe
 ### Hunt: plan.json und hunt.json
 
 - `web/plan.json` liegt im Repo, kommt mit jeder Veröffentlichung und wird nur gelesen: `wochen` (`fach`, `bis` JJJJ-MM-TT, `themen` = Ränge, `extra`), `hinweise` je Fach, `nachholen`, `nachholenHinweis`, `bisFebruar` (`wann`, `was`), `bisM2`, `wuensche`, `routine`. Ein Thema gilt als durch, wenn jede Frage einmal beantwortet ist; vergangene Wochen ohne offenes Thema fallen weg
-- `hunt.json` auf Drive hält die Lernwünsche aus der App: `{"format": 1, "wuensche": {"<id>": {"text": "…", "zeit": "<ISO>", "geloescht": "<ISO>|fehlt"}}}`. Zusammenführen je ID: gelöscht gewinnt immer, sonst die spätere `zeit`. Ein Fehler beim Abgleich der Lernwünsche hält den Abgleich der Fächer nicht auf
+- `hunt.json` auf Drive hält die Lernwünsche aus der App: `{"format": 1, "wuensche": {"<id>": {"text": "…", "zeit": "<ISO>", "erstellt": "<ISO>|fehlt", "geloescht": "<ISO>|fehlt"}}}`. Zusammenführen je ID: gelöscht gewinnt immer, sonst die spätere `zeit`. Ein Fehler beim Abgleich der Lernwünsche hält den Abgleich der Fächer nicht auf
+- Ändern nur mit `veroeffentlichen.py wunsch <id> "<text>"`: neue `zeit`, damit die geänderte Fassung beim Abgleich gewinnt, auch gegen ältere Fassungen der App; `erstellt` behält die alte `zeit`, danach sortiert die Liste
 
 ### fragen-&lt;fach&gt;.json
 
@@ -127,6 +128,9 @@ EXTRA: <Fakt>
   },
   "schritte": {"1": {"meditricks": {"wert": "ja|keins|null", "zeit": "<ISO>"}, "kern": {"wert": "ja|null", "zeit": "<ISO>"}, "ranking": {"wert": "ja|null", "zeit": "<ISO>"}}},
   "sterne": {"1.Q05": {"wert": true, "zeit": "<ISO>"}},
+  "proben": {"<gerät>:<ISO>": {"id": "<gerät>:<ISO>", "name": "Probeklausur 1", "fragen": ["1.Q05"], "minuten": 45, "start": "<ISO>",
+    "rest": 2700000, "pos": 0, "antworten": {"1.Q05": {"wahl": ["…"], "zeit": "<ISO>"}}, "flaggen": {"1.Q05": {"farbe": "rot|orange|gelb|gruen|null", "zeit": "<ISO>"}},
+    "versuche": {"1.Q05": "<Versuch-ID>"}, "abgegeben": "<ISO>|null", "abgebrochen": "<ISO>|null", "geaendert": "<ISO>"}},
   "md": {"zeit": "<ISO>", "basis": {"1.Q05": "<Schlüssel>"}, "ueberschrieben": {"1.Q05": ["<Schlüssel>"]}}
 }
 ```
@@ -144,10 +148,18 @@ EXTRA: <Fakt>
 - `unsicher` in Versuchen stammt aus früheren Fassungen der App; neue Versuche tragen immer `false`, im Ergebnis zählt das Merkmal nicht. **Übernahme**: Eine Frage ohne eigenen Eintrag mit einem nicht gelöschten Versuch mit `unsicher` bekommt `{wert: true, zeit: <zeit des letzten solchen Versuchs>, alt: true}`. Solche Einträge werden bei jedem Laden und Zusammenführen neu aus den Versuchen abgeleitet, damit ein veralteter Stand sie nicht festhält. Umschalten in App oder Docs ersetzt sie durch einen eigenen Eintrag
 - Fassungen der App vor dem Stern verwerfen `sterne` beim Zusammenführen. Die nächste neue Fassung, die sie noch gespeichert hat, schreibt sie zurück; übernommene leitet sie ohnehin neu ab
 
+### Probeklausur
+- Ein Eintrag in `proben` je Durchgang. `rest` = Restzeit in ms beim letzten Sichern, die Uhr läuft nur im Gerät. Offen = weder `abgegeben` noch `abgebrochen`, auf jedem Gerät fortsetzbar
+- Antwort und Flagge je Frage mit eigener `zeit`; leere `wahl` und `farbe: null` nehmen sie weg und bleiben stehen
+- Abgeben bucht je Antwort einen Versuch mit `quelle: probe`, `versuche` nennt ihre IDs. Abgebrochene zählen nicht und erscheinen nicht im Verzeichnis
+- Durchgänge vor 1.24 stehen nur als Versuche da. Rekonstruiert wird zur Anzeige, gespeichert nicht: Versuche mit `quelle: probe` eines Geräts, die kein Durchgang nennt, zwischen denen nie mehr als 60 s liegen, jede Frage einmal, alle in genau einer Probeklausur. Sonst nichts
+- Fassungen vor 1.24 verwerfen `proben` beim Zusammenführen; die nächste neue Fassung schreibt sie zurück wie bei `sterne`
+
 ### Zusammenführen zweier Stände
 - `versuche`: Vereinigung über `id`. Gleiche `id` → der mit späterem `geaendert`. Trägt eine der beiden Fassungen `geloescht`, bleibt der Versuch gelöscht
 - `schritte`: je Feld der mit späterer `zeit`
 - `sterne`: eigene Einträge je Frage der mit späterer `zeit`, bei gleicher `zeit` der mit `wert: true`. Übernommene (`alt`) danach neu aus den vereinigten Versuchen. Ein Stand ohne `sterne` (ältere Fassung der App) löscht keinen
+- `proben`: je Durchgang. `abgegeben` gilt, sobald eine Fassung es trägt (die frühere), sonst `abgebrochen`. Abgegeben ist eingefroren: `antworten`, `flaggen`, `versuche` aus der Fassung, deren Abgabe gilt. Hat ein zweites Gerät denselben Durchgang später abgegeben, stehen dessen Versuch-IDs in `doppelt` (nur wenn nicht leer), die Versuche bekommen `geloescht` = ihre `zeit`. Offen: Antworten und Flaggen je Frage die mit späterer `zeit`. `rest` das Minimum, übrige Felder aus der Fassung mit späterem `geaendert`. Ein Stand ohne `proben` löscht keinen. Unbrauchbare (ohne `id`, `name`, `fragen`, Zahl in `rest`, lesbares `geaendert`) fallen beim Laden weg
 - `md`: der ganze Block mit späterer `zeit`
 
 ## Text vergleichbar machen: `normal(text)`

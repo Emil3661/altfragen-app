@@ -1,0 +1,126 @@
+[
+  {
+    "name": "Durchgang nur auf einer Seite bleibt, fehlende Teile werden ergänzt",
+    "a": {
+      "g1:2026-12-11T10:00:00.000Z": {"id": "g1:2026-12-11T10:00:00.000Z", "name": "Probeklausur 1", "fragen": ["1.Q01", "1.Q02", "2.Q01"], "minuten": 5, "start": "2026-12-11T10:00:00.000Z", "rest": 300000, "geaendert": "2026-12-11T10:00:00.000Z"}
+    },
+    "b": {},
+    "erwartet": {
+      "g1:2026-12-11T10:00:00.000Z": {"id": "g1:2026-12-11T10:00:00.000Z", "name": "Probeklausur 1", "fragen": ["1.Q01", "1.Q02", "2.Q01"], "minuten": 5, "start": "2026-12-11T10:00:00.000Z", "rest": 300000, "geaendert": "2026-12-11T10:00:00.000Z", "pos": 0, "antworten": {}, "flaggen": {}, "versuche": {}, "abgegeben": null, "abgebrochen": null}
+    }
+  },
+  {
+    "name": "Zwei Geräte setzen fort: Antwort und Flagge je Frage die spätere, entfernte Flagge bleibt entfernt, kleinerer Rest, Stelle vom zuletzt geänderten",
+    "a": {
+      "g1:2026-12-11T10:00:00.000Z": {"id": "g1:2026-12-11T10:00:00.000Z", "name": "Probeklausur 1", "fragen": ["1.Q01", "1.Q02", "2.Q01"], "minuten": 5, "start": "2026-12-11T10:00:00.000Z", "rest": 200000, "pos": 1, "geaendert": "2026-12-11T10:02:00.000Z",
+        "antworten": {"1.Q01": {"wahl": ["Option A"], "zeit": "2026-12-11T10:02:00.000Z"}, "1.Q02": {"wahl": ["Option B"], "zeit": "2026-12-11T10:01:00.000Z"}},
+        "flaggen": {"1.Q01": {"farbe": "rot", "zeit": "2026-12-11T10:01:00.000Z"}},
+        "versuche": {}, "abgegeben": null, "abgebrochen": null}
+    },
+    "b": {
+      "g1:2026-12-11T10:00:00.000Z": {"id": "g1:2026-12-11T10:00:00.000Z", "name": "Probeklausur 1", "fragen": ["1.Q01", "1.Q02", "2.Q01"], "minuten": 5, "start": "2026-12-11T10:00:00.000Z", "rest": 150000, "pos": 2, "geaendert": "2026-12-11T10:05:00.000Z",
+        "antworten": {"1.Q01": {"wahl": ["Option C"], "zeit": "2026-12-11T10:01:30.000Z"}, "2.Q01": {"wahl": ["Option D"], "zeit": "2026-12-11T10:05:00.000Z"}},
+        "flaggen": {"1.Q01": {"farbe": null, "zeit": "2026-12-11T10:04:00.000Z"}, "2.Q01": {"farbe": "gelb", "zeit": "2026-12-11T10:05:00.000Z"}},
+        "versuche": {}, "abgegeben": null, "abgebrochen": null}
+    },
+    "erwartet": {
+      "g1:2026-12-11T10:00:00.000Z": {"id": "g1:2026-12-11T10:00:00.000Z", "name": "Probeklausur 1", "fragen": ["1.Q01", "1.Q02", "2.Q01"], "minuten": 5, "start": "2026-12-11T10:00:00.000Z", "rest": 150000, "pos": 2,
+        "antworten": {"1.Q01": {"wahl": ["Option A"], "zeit": "2026-12-11T10:02:00.000Z"}, "1.Q02": {"wahl": ["Option B"], "zeit": "2026-12-11T10:01:00.000Z"}, "2.Q01": {"wahl": ["Option D"], "zeit": "2026-12-11T10:05:00.000Z"}},
+        "flaggen": {"1.Q01": {"farbe": null, "zeit": "2026-12-11T10:04:00.000Z"}, "2.Q01": {"farbe": "gelb", "zeit": "2026-12-11T10:05:00.000Z"}},
+        "versuche": {}, "abgegeben": null, "abgebrochen": null, "geaendert": "2026-12-11T10:05:00.000Z"}
+    }
+  },
+  {
+    "name": "Abgegeben gewinnt gegen eine später geänderte offene Fassung, Antworten nach der Abgabe fallen weg",
+    "a": {
+      "g1:2026-12-11T10:00:00.000Z": {"id": "g1:2026-12-11T10:00:00.000Z", "name": "Probeklausur 1", "fragen": ["1.Q01", "1.Q02", "2.Q01"], "minuten": 5, "start": "2026-12-11T10:00:00.000Z", "rest": 100000, "pos": 0, "geaendert": "2026-12-11T10:05:00.000Z",
+        "antworten": {"1.Q01": {"wahl": ["Option A"], "zeit": "2026-12-11T10:04:00.000Z"}},
+        "flaggen": {}, "versuche": {"1.Q01": "g1:2026-12-11T10:05:00.000Z:abc"}, "abgegeben": "2026-12-11T10:05:00.000Z", "abgebrochen": null}
+    },
+    "b": {
+      "g1:2026-12-11T10:00:00.000Z": {"id": "g1:2026-12-11T10:00:00.000Z", "name": "Probeklausur 1", "fragen": ["1.Q01", "1.Q02", "2.Q01"], "minuten": 5, "start": "2026-12-11T10:00:00.000Z", "rest": 90000, "pos": 2, "geaendert": "2026-12-11T10:06:00.000Z",
+        "antworten": {"1.Q01": {"wahl": ["Option C"], "zeit": "2026-12-11T10:06:00.000Z"}, "1.Q02": {"wahl": ["Option B"], "zeit": "2026-12-11T10:06:00.000Z"}},
+        "flaggen": {"1.Q02": {"farbe": "gruen", "zeit": "2026-12-11T10:06:00.000Z"}}, "versuche": {}, "abgegeben": null, "abgebrochen": null}
+    },
+    "erwartet": {
+      "g1:2026-12-11T10:00:00.000Z": {"id": "g1:2026-12-11T10:00:00.000Z", "name": "Probeklausur 1", "fragen": ["1.Q01", "1.Q02", "2.Q01"], "minuten": 5, "start": "2026-12-11T10:00:00.000Z", "rest": 90000, "pos": 2,
+        "antworten": {"1.Q01": {"wahl": ["Option A"], "zeit": "2026-12-11T10:04:00.000Z"}},
+        "flaggen": {}, "versuche": {"1.Q01": "g1:2026-12-11T10:05:00.000Z:abc"}, "abgegeben": "2026-12-11T10:05:00.000Z", "abgebrochen": null, "geaendert": "2026-12-11T10:06:00.000Z"}
+    }
+  },
+  {
+    "name": "Abgegeben gewinnt gegen abgebrochen, unbrauchbare Durchgänge fallen weg",
+    "a": {
+      "g2:2026-12-11T11:00:00.000Z": {"id": "g2:2026-12-11T11:00:00.000Z", "name": "Probeklausur 1", "fragen": ["1.Q01"], "minuten": 5, "start": "2026-12-11T11:00:00.000Z", "rest": 0, "pos": 0, "geaendert": "2026-12-11T11:09:00.000Z", "abgebrochen": "2026-12-11T11:09:00.000Z"},
+      "ohne-name": {"id": "ohne-name", "fragen": [], "rest": 0, "geaendert": "2026-12-11T11:00:00.000Z"},
+      "andere-id": {"id": "nicht-dieselbe", "name": "Probeklausur 1", "fragen": [], "rest": 0, "geaendert": "2026-12-11T11:00:00.000Z"}
+    },
+    "b": {
+      "g2:2026-12-11T11:00:00.000Z": {"id": "g2:2026-12-11T11:00:00.000Z", "name": "Probeklausur 1", "fragen": ["1.Q01"], "minuten": 5, "start": "2026-12-11T11:00:00.000Z", "rest": 20000, "pos": 0, "geaendert": "2026-12-11T11:05:00.000Z", "abgegeben": "2026-12-11T11:05:00.000Z", "versuche": {"1.Q01": "g2:x"}},
+      "ohne-zeit": {"id": "ohne-zeit", "name": "Probeklausur 1", "fragen": [], "rest": 0}
+    },
+    "erwartet": {
+      "g2:2026-12-11T11:00:00.000Z": {"id": "g2:2026-12-11T11:00:00.000Z", "name": "Probeklausur 1", "fragen": ["1.Q01"], "minuten": 5, "start": "2026-12-11T11:00:00.000Z", "rest": 0, "pos": 0,
+        "antworten": {}, "flaggen": {}, "versuche": {"1.Q01": "g2:x"}, "abgegeben": "2026-12-11T11:05:00.000Z", "abgebrochen": null, "geaendert": "2026-12-11T11:09:00.000Z"}
+    }
+  },
+  {
+    "name": "Abgegeben ist eingefroren: Antworten und Flaggen der offenen Fassung kommen nicht dazu, auch nicht von vor der Abgabe",
+    "a": {
+      "g3:2026-12-11T12:00:00.000Z": {"id": "g3:2026-12-11T12:00:00.000Z", "name": "Probeklausur 1", "fragen": ["1.Q01", "1.Q02"], "minuten": 5, "start": "2026-12-11T12:00:00.000Z", "rest": 60000, "pos": 1,
+        "antworten": {"1.Q01": {"wahl": ["Option A"], "zeit": "2026-12-11T12:01:00.000Z"}}, "flaggen": {}, "versuche": {"1.Q01": "g3:a1"}, "abgegeben": "2026-12-11T12:04:00.000Z", "abgebrochen": null, "geaendert": "2026-12-11T12:04:00.000Z"}
+    },
+    "b": {
+      "g3:2026-12-11T12:00:00.000Z": {"id": "g3:2026-12-11T12:00:00.000Z", "name": "Probeklausur 1", "fragen": ["1.Q01", "1.Q02"], "minuten": 5, "start": "2026-12-11T12:00:00.000Z", "rest": 120000, "pos": 1,
+        "antworten": {"1.Q02": {"wahl": ["Option B"], "zeit": "2026-12-11T12:02:00.000Z"}}, "flaggen": {"1.Q02": {"farbe": "rot", "zeit": "2026-12-11T12:02:00.000Z"}}, "versuche": {}, "abgegeben": null, "abgebrochen": null, "geaendert": "2026-12-11T12:02:00.000Z"}
+    },
+    "erwartet": {
+      "g3:2026-12-11T12:00:00.000Z": {"id": "g3:2026-12-11T12:00:00.000Z", "name": "Probeklausur 1", "fragen": ["1.Q01", "1.Q02"], "minuten": 5, "start": "2026-12-11T12:00:00.000Z", "rest": 60000, "pos": 1,
+        "antworten": {"1.Q01": {"wahl": ["Option A"], "zeit": "2026-12-11T12:01:00.000Z"}}, "flaggen": {}, "versuche": {"1.Q01": "g3:a1"}, "abgegeben": "2026-12-11T12:04:00.000Z", "abgebrochen": null, "geaendert": "2026-12-11T12:04:00.000Z"}
+    }
+  },
+  {
+    "name": "Zwei Abgaben: die frühere gilt, die Versuche der späteren stehen unter doppelt und werden zurückgenommen",
+    "versuche": {
+      "1.Q01": [{"id": "g4:a1", "zeit": "2026-12-11T13:04:00.000Z", "wahl": ["Option A"], "quelle": "probe"},
+                {"id": "g5:b1", "zeit": "2026-12-11T13:06:00.000Z", "wahl": ["Option C"], "quelle": "probe"}],
+      "1.Q02": [{"id": "g5:b2", "zeit": "2026-12-11T13:06:00.000Z", "wahl": ["Option B"], "quelle": "probe"}]
+    },
+    "geloescht": ["g5:b1", "g5:b2"],
+    "a": {
+      "g4:2026-12-11T13:00:00.000Z": {"id": "g4:2026-12-11T13:00:00.000Z", "name": "Probeklausur 1", "fragen": ["1.Q01", "1.Q02"], "minuten": 5, "start": "2026-12-11T13:00:00.000Z", "rest": 60000, "pos": 0,
+        "antworten": {"1.Q01": {"wahl": ["Option A"], "zeit": "2026-12-11T13:01:00.000Z"}}, "flaggen": {}, "versuche": {"1.Q01": "g4:a1"}, "abgegeben": "2026-12-11T13:04:00.000Z", "abgebrochen": null, "geaendert": "2026-12-11T13:04:00.000Z"}
+    },
+    "b": {
+      "g4:2026-12-11T13:00:00.000Z": {"id": "g4:2026-12-11T13:00:00.000Z", "name": "Probeklausur 1", "fragen": ["1.Q01", "1.Q02"], "minuten": 5, "start": "2026-12-11T13:00:00.000Z", "rest": 30000, "pos": 1,
+        "antworten": {"1.Q01": {"wahl": ["Option C"], "zeit": "2026-12-11T13:05:00.000Z"}, "1.Q02": {"wahl": ["Option B"], "zeit": "2026-12-11T13:05:00.000Z"}}, "flaggen": {"1.Q01": {"farbe": "gelb", "zeit": "2026-12-11T13:05:00.000Z"}},
+        "versuche": {"1.Q01": "g5:b1", "1.Q02": "g5:b2"}, "abgegeben": "2026-12-11T13:06:00.000Z", "abgebrochen": null, "geaendert": "2026-12-11T13:06:00.000Z"}
+    },
+    "erwartet": {
+      "g4:2026-12-11T13:00:00.000Z": {"id": "g4:2026-12-11T13:00:00.000Z", "name": "Probeklausur 1", "fragen": ["1.Q01", "1.Q02"], "minuten": 5, "start": "2026-12-11T13:00:00.000Z", "rest": 30000, "pos": 1,
+        "antworten": {"1.Q01": {"wahl": ["Option A"], "zeit": "2026-12-11T13:01:00.000Z"}}, "flaggen": {}, "versuche": {"1.Q01": "g4:a1"}, "abgegeben": "2026-12-11T13:04:00.000Z", "abgebrochen": null, "geaendert": "2026-12-11T13:06:00.000Z",
+        "doppelt": ["g5:b1", "g5:b2"]}
+    }
+  },
+  {
+    "name": "Zwei Abgaben im selben Moment: die mit den kleineren Versuch-IDs gilt, egal welche Fassung später geändert wurde",
+    "versuche": {
+      "1.Q01": [{"id": "g6:a1", "zeit": "2026-12-11T14:04:00.000Z", "wahl": ["Option A"], "quelle": "probe"},
+                {"id": "g7:b1", "zeit": "2026-12-11T14:04:00.000Z", "wahl": ["Option C"], "quelle": "probe"}]
+    },
+    "geloescht": ["g7:b1"],
+    "a": {
+      "g6:2026-12-11T14:00:00.000Z": {"id": "g6:2026-12-11T14:00:00.000Z", "name": "Probeklausur 1", "fragen": ["1.Q01"], "minuten": 5, "start": "2026-12-11T14:00:00.000Z", "rest": 60000, "pos": 0,
+        "antworten": {"1.Q01": {"wahl": ["Option A"], "zeit": "2026-12-11T14:01:00.000Z"}}, "flaggen": {}, "versuche": {"1.Q01": "g6:a1"}, "abgegeben": "2026-12-11T14:04:00.000Z", "abgebrochen": null, "geaendert": "2026-12-11T14:04:00.000Z"}
+    },
+    "b": {
+      "g6:2026-12-11T14:00:00.000Z": {"id": "g6:2026-12-11T14:00:00.000Z", "name": "Probeklausur 1", "fragen": ["1.Q01"], "minuten": 5, "start": "2026-12-11T14:00:00.000Z", "rest": 50000, "pos": 0,
+        "antworten": {"1.Q01": {"wahl": ["Option C"], "zeit": "2026-12-11T14:02:00.000Z"}}, "flaggen": {}, "versuche": {"1.Q01": "g7:b1"}, "abgegeben": "2026-12-11T14:04:00.000Z", "abgebrochen": null, "geaendert": "2026-12-11T14:05:00.000Z"}
+    },
+    "erwartet": {
+      "g6:2026-12-11T14:00:00.000Z": {"id": "g6:2026-12-11T14:00:00.000Z", "name": "Probeklausur 1", "fragen": ["1.Q01"], "minuten": 5, "start": "2026-12-11T14:00:00.000Z", "rest": 50000, "pos": 0,
+        "antworten": {"1.Q01": {"wahl": ["Option A"], "zeit": "2026-12-11T14:01:00.000Z"}}, "flaggen": {}, "versuche": {"1.Q01": "g6:a1"}, "abgegeben": "2026-12-11T14:04:00.000Z", "abgebrochen": null, "geaendert": "2026-12-11T14:05:00.000Z",
+        "doppelt": ["g7:b1"]}
+    }
+  }
+]

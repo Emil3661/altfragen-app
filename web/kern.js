@@ -201,7 +201,7 @@ const Kern = (() => {
 
   // ---------- Fortschritt ----------
   function leererFortschritt(fach) {
-    return { format: 1, fach, versuche: {}, schritte: {}, sterne: {}, md: { zeit: null, basis: {}, ueberschrieben: {} } };
+    return { format: 1, fach, versuche: {}, schritte: {}, sterne: {}, proben: {}, md: { zeit: null, basis: {}, ueberschrieben: {} } };
   }
   // Fehlende Teile ergänzen und unbrauchbare Versuche (ohne ID, Zeit oder Wahl) und Sterne (ohne wahr/falsch
   // oder Zeit) verwerfen, damit eine beschädigte Datei die App nicht lahmlegt.
@@ -235,6 +235,8 @@ const Kern = (() => {
     g.schritte = { ...(g.schritte || {}) };
     g.sterne = Object.fromEntries(Object.entries(g.sterne && typeof g.sterne === 'object' ? g.sterne : {})
       .filter(([, s]) => sternBrauchbar(s)));
+    g.proben = Object.fromEntries(Object.entries(g.proben && typeof g.proben === 'object' ? g.proben : {})
+      .filter(([id, d]) => durchgangBrauchbar(d) && d.id === id).map(([id, d]) => [id, durchgangGlatt(d)]));
     g.md = { ...leer.md, ...(g.md || {}) };
     return sterneAbleiten(g);
   }
@@ -282,8 +284,193 @@ const Kern = (() => {
       const s = !x ? y : !y ? x : spaeter(y.zeit, x.zeit) ? y : spaeter(x.zeit, y.zeit) ? x : (x.wert ? x : y);
       if (s) aus.sterne[id] = s;
     }
+    // Probeklausuren je Durchgang; ein Stand ohne proben (Fassung vor 1.24) löscht keinen
+    for (const id of [...new Set([...Object.keys(a.proben), ...Object.keys(b.proben)])].sort()) {
+      const x = a.proben[id];
+      const y = b.proben[id];
+      aus.proben[id] = !x ? y : !y ? x : durchgangMischen(x, y);
+    }
+    // Versuche einer zweiten Abgabe desselben Durchgangs gelten als zurückgenommen (Grabstein mit ihrer eigenen zeit,
+    // auf jedem Gerät gleich), sonst zählten ihre Antworten doppelt
+    const doppelt = new Set(Object.values(aus.proben).flatMap(d => d.doppelt || []));
+    if (doppelt.size) {
+      for (const vs of Object.values(aus.versuche)) {
+        vs.forEach((v, i) => { if (doppelt.has(v.id) && !v.geloescht) vs[i] = { ...v, geloescht: v.zeit }; });
+      }
+    }
     aus.md = spaeter(b.md.zeit, a.md.zeit) ? b.md : a.md;
     return sterneAbleiten(aus);
+  }
+
+  // ---------- Probeklausur: Durchgänge ----------
+  // Je Durchgang ein Eintrag in fortschritt.proben unter seiner id (Gerät und Startzeit), mit Kopie der Fragenliste,
+  // damit ein späterer Neubau der Probeklausur alte Durchgänge nicht verändert. Antworten und Flaggen je Frage mit
+  // eigener zeit: Setzt ein zweites Gerät den Durchgang fort, geht keine Antwort verloren. rest = verbleibende Zeit
+  // in ms beim letzten Sichern; die Uhr läuft nur auf dem Gerät, auf dem der Durchgang gerade offen ist
+  const FLAGGEN = ['rot', 'orange', 'gelb', 'gruen'];
+  function durchgangBrauchbar(d) {
+    return !!d && typeof d.id === 'string' && typeof d.name === 'string' && Array.isArray(d.fragen)
+      && Number.isFinite(d.rest) && !Number.isNaN(Date.parse(d.geaendert));
+  }
+  // Einträge je Frage: Antworten {wahl: [Texte], zeit}, Flaggen {farbe: rot|orange|gelb|gruen|null, zeit}.
+  // Unbrauchbare fallen weg, fehlende Teile werden leer ergänzt. doppelt (Versuch-IDs einer zweiten Abgabe) steht
+  // nur da, wenn es nicht leer ist
+  const objekt = m => (m && typeof m === 'object' && !Array.isArray(m) ? m : {});
+  function durchgangGlatt(d) {
+    const je = (m, gut) => Object.fromEntries(Object.entries(objekt(m))
+      .filter(([, e]) => e && !Number.isNaN(Date.parse(e.zeit)) && gut(e)));
+    const aus = {
+      ...d, pos: Number.isInteger(d.pos) ? d.pos : 0,
+      antworten: je(d.antworten, e => Array.isArray(e.wahl)),
+      flaggen: je(d.flaggen, e => e.farbe === null || FLAGGEN.includes(e.farbe)),
+      versuche: Object.fromEntries(Object.entries(objekt(d.versuche)).filter(([, v]) => typeof v === 'string')),
+      abgegeben: d.abgegeben || null, abgebrochen: d.abgebrochen || null,
+    };
+    delete aus.doppelt;
+    const doppelt = Array.isArray(d.doppelt) ? d.doppelt.filter(x => typeof x === 'string') : [];
+    if (doppelt.length) aus.doppelt = doppelt;
+    return aus;
+  }
+  // Der Eintrag mit späterem Zeitfeld; bei gleicher Zeit der mit kleinerem JSON, damit beide Richtungen dasselbe ergeben
+  function juenger(x, y, feld) {
+    if (spaeter(y[feld], x[feld])) return y;
+    if (spaeter(x[feld], y[feld])) return x;
+    return JSON.stringify(y) < JSON.stringify(x) ? y : x;
+  }
+  // Zwei Fassungen eines Durchgangs vereinigen, in beiden Richtungen und jeder Reihenfolge gleich. Abgegeben geht vor
+  // abgebrochen, das vor offen, je mit dem früheren Zeitpunkt. Ein abgegebener Durchgang ist eingefroren: Antworten,
+  // Flaggen und Versuche stammen aus der Fassung, deren Abgabe gilt. Hat ein zweites Gerät ihn später auch abgegeben,
+  // landen dessen Versuch-IDs in doppelt (zusammenfuehren nimmt sie zurück). Offen: Antworten und Flaggen je Frage die
+  // mit späterer zeit. rest = der kleinere, weil die Zeit nur abläuft. Übriges aus der später geänderten Fassung
+  function durchgangMischen(x, y) {
+    const frueh = (p, q) => (!p ? q || null : !q ? p : (spaeter(p, q) ? q : p));
+    const abgegeben = frueh(x.abgegeben, y.abgegeben);
+    const abgebrochen = abgegeben ? null : frueh(x.abgebrochen, y.abgebrochen);
+    const neuer = juenger(x, y, 'geaendert');
+    const jeFrage = (mx, my) => {
+      const aus = {};
+      for (const id of [...new Set([...Object.keys(mx), ...Object.keys(my)])].sort()) {
+        const k = [mx[id], my[id]].filter(Boolean);
+        aus[id] = k.length === 1 ? k[0] : juenger(k[0], k[1], 'zeit');
+      }
+      return aus;
+    };
+    // Fassung, deren Abgabe gilt. Gleicher Zeitpunkt: die mit den kleineren Versuch-IDs (fest, unabhängig davon, welche
+    // Fassung zuletzt geändert wurde), bei gleichen IDs ist es dieselbe Abgabe
+    const ids = d => JSON.stringify(Object.values(d.versuche).sort());
+    const quelle = !abgegeben ? null : x.abgegeben !== y.abgegeben ? (x.abgegeben === abgegeben ? x : y)
+      : ids(x) === ids(y) ? neuer : ids(y) < ids(x) ? y : x;
+    const gilt = new Set(quelle ? Object.values(quelle.versuche) : []);
+    const doppelt = [...new Set([...(x.doppelt || []), ...(y.doppelt || []), ...[x, y].flatMap(d => Object.values(d.versuche))])]
+      .filter(v => quelle && !gilt.has(v)).sort();
+    const aus = {
+      id: neuer.id, name: neuer.name, fragen: [...neuer.fragen], minuten: neuer.minuten, start: neuer.start,
+      rest: Math.min(x.rest, y.rest), pos: neuer.pos,
+      antworten: quelle ? { ...quelle.antworten } : jeFrage(x.antworten, y.antworten),
+      flaggen: quelle ? { ...quelle.flaggen } : jeFrage(x.flaggen, y.flaggen),
+      versuche: { ...(quelle || neuer).versuche }, abgegeben, abgebrochen, geaendert: neuer.geaendert,
+    };
+    if (doppelt.length) aus.doppelt = doppelt;
+    return aus;
+  }
+  // Neuer Durchgang zur Probeklausur p ({name, minuten, fragen}); läuft ab rest = volle Zeit
+  function probeStarten(f, p, jetzt, geraet) {
+    const d = { id: `${geraet}:${jetzt}`, name: p.name, fragen: [...p.fragen], minuten: p.minuten, start: jetzt,
+      rest: p.minuten * 60000, pos: 0, antworten: {}, flaggen: {}, versuche: {}, abgegeben: null, abgebrochen: null, geaendert: jetzt };
+    f.proben[d.id] = d;
+    return d;
+  }
+  // Stand sichern (rest, pos), abbrechen ({abgebrochen}); Antwort und Flagge je Frage mit eigener Zeit.
+  // farbe null nimmt die Flagge weg, eine leere wahl die Antwort; beides bleibt als Eintrag, damit das Zusammenführen
+  // die alte Fassung nicht zurückholt
+  function probeAendern(f, id, aenderung, jetzt) {
+    const d = f.proben[id];
+    if (d) Object.assign(d, aenderung, { geaendert: jetzt });
+    return d || null;
+  }
+  function probeAntwort(f, id, qid, wahl, jetzt) {
+    const d = f.proben[id];
+    if (d) { d.antworten[qid] = { wahl: [...wahl], zeit: jetzt }; d.geaendert = jetzt; }
+  }
+  function probeFlagge(f, id, qid, farbe, jetzt) {
+    const d = f.proben[id];
+    if (d) { d.flaggen[qid] = { farbe: FLAGGEN.includes(farbe) ? farbe : null, zeit: jetzt }; d.geaendert = jetzt; }
+  }
+  const probeWahl = (d, qid) => ((d && d.antworten[qid]) || {}).wahl || [];
+  const probeFlaggeVon = (d, qid) => ((d && d.flaggen[qid]) || {}).farbe || null;
+  // Abgeben: jede Frage mit Antwort wird ein Versuch (Quelle probe), dann zählt sie wie jede andere Antwort
+  function probeAbgeben(f, id, ix, jetzt, geraet) {
+    const d = f.proben[id];
+    if (!d || d.abgegeben) return d || null;
+    for (const qid of d.fragen) {
+      const wahl = probeWahl(d, qid);
+      if (ix.fragen.has(qid) && wahl.length && !d.versuche[qid]) d.versuche[qid] = versuchBuchen(f, qid, { wahl }, jetzt, geraet, 'probe').id;
+    }
+    return Object.assign(d, { abgegeben: jetzt, abgebrochen: null, geaendert: jetzt });
+  }
+  // Ergebnis eines Durchgangs: je Frage richtig, falsch oder null (ohne Antwort oder nicht mehr in den Daten)
+  function probeErgebnis(ix, d) {
+    const r = { gesamt: d.fragen.length, richtig: 0, falsch: 0, offen: 0, je: {} };
+    for (const qid of d.fragen) {
+      const e = ix.fragen.get(qid);
+      const wahl = probeWahl(d, qid);
+      const x = e && wahl.length ? ergebnis(e.frage, { wahl }) : null;
+      r.je[qid] = x;
+      r[x || 'offen'] += 1;
+    }
+    return r;
+  }
+  // Offene Durchgänge (weder abgegeben noch abgebrochen), zuletzt geänderter zuerst
+  function probenOffen(f) {
+    return Object.values(f.proben).filter(d => !d.abgegeben && !d.abgebrochen)
+      .sort((a, b) => Date.parse(b.geaendert) - Date.parse(a.geaendert) || a.id.localeCompare(b.id));
+  }
+
+  // Durchgänge vor 1.24 hatten keinen Eintrag, nur Versuche mit quelle probe. Rekonstruiert wird nur, was eindeutig
+  // ist: Versuche eines Geräts, zwischen denen nie mehr als eine Minute liegt (die Abgabe bucht alle auf einmal),
+  // jede Frage höchstens einmal, und alle Fragen gehören zu genau einer Probeklausur des Fachs. Sonst nichts.
+  // Versuche, die ein gespeicherter Durchgang nennt (auch unter doppelt), zählen nicht mit. Zurückgesetzte Fragen bleiben drin: Die
+  // Klausur hat stattgefunden. Raus: Durchgänge wie in proben, dazu rekonstruiert: true
+  const PROBE_LUECKE_MS = 60000;
+  function probenRekonstruieren(daten, f) {
+    const belegt = new Set(Object.values(f.proben).flatMap(d => [...Object.values(d.versuche), ...(d.doppelt || [])]));
+    const nachGeraet = new Map();
+    for (const [qid, vs] of Object.entries(f.versuche)) {
+      for (const v of vs) {
+        if (v.quelle !== 'probe' || belegt.has(v.id)) continue;
+        // Versuch-ID = Gerät:Zeit:Zufall
+        const g = v.id.split(':')[0];
+        if (!nachGeraet.has(g)) nachGeraet.set(g, []);
+        nachGeraet.get(g).push({ qid, v });
+      }
+    }
+    const aus = [];
+    const pruefen = gruppe => {
+      const ids = gruppe.map(x => x.qid);
+      if (!ids.length || new Set(ids).size !== ids.length) return;
+      const passend = (daten.probeklausuren || []).filter(p => ids.every(id => p.fragen.includes(id)));
+      if (passend.length !== 1) return;
+      const p = passend[0];
+      const ende = gruppe[gruppe.length - 1].v.zeit;
+      aus.push({ id: 'alt:' + gruppe[0].v.id, name: p.name, fragen: [...p.fragen], minuten: p.minuten, start: null, rest: 0, pos: 0,
+        antworten: Object.fromEntries(gruppe.map(x => [x.qid, { wahl: [...x.v.wahl], zeit: x.v.zeit }])), flaggen: {},
+        versuche: Object.fromEntries(gruppe.map(x => [x.qid, x.v.id])), abgegeben: ende, abgebrochen: null, geaendert: ende, rekonstruiert: true });
+    };
+    for (const liste of nachGeraet.values()) {
+      liste.sort((a, b) => Date.parse(a.v.zeit) - Date.parse(b.v.zeit) || a.qid.localeCompare(b.qid));
+      let gruppe = [];
+      for (const x of liste) {
+        if (gruppe.length && Date.parse(x.v.zeit) - Date.parse(gruppe[gruppe.length - 1].v.zeit) > PROBE_LUECKE_MS) { pruefen(gruppe); gruppe = []; }
+        gruppe.push(x);
+      }
+      pruefen(gruppe);
+    }
+    return aus;
+  }
+  // Verzeichnis der Probeklausur-Seite: abgegebene Durchgänge, gespeicherte und rekonstruierte, jüngster zuerst
+  function probeVerzeichnis(daten, f) {
+    return [...Object.values(f.proben).filter(d => d.abgegeben), ...probenRekonstruieren(daten, f)]
+      .sort((a, b) => Date.parse(b.abgegeben) - Date.parse(a.abgegeben) || a.id.localeCompare(b.id));
   }
 
   // ---------- Abgleich mit dem Lernskript ----------
@@ -723,9 +910,9 @@ const Kern = (() => {
     return aus;
   }
 
-  // Lernwünsche aus der App: {format, wuensche: {id: {text, zeit, geloescht}}}. Zusammenführen je ID: Ein gelöschter
-  // Eintrag gewinnt immer (ein Wunsch wird weder bearbeitet noch wiederhergestellt, so zählt keine Geräteuhr),
-  // sonst der mit späterer zeit. Schlüssel sortiert, damit gleiche Stände gleich aussehen.
+  // Lernwünsche aus der App: {format, wuensche: {id: {text, zeit, erstellt, geloescht}}}. Zusammenführen je ID: Ein
+  // gelöschter Eintrag gewinnt immer (wiederhergestellt wird nie, so zählt keine Geräteuhr), sonst der mit späterer
+  // zeit (Kürzen durch das Werkzeug: FORMAT.md, Hunt). Schlüssel sortiert, damit gleiche Stände gleich aussehen.
   function leererHunt() { return { format: 1, wuensche: {} }; }
   function wuenscheZusammenfuehren(a, b) {
     const wa = (a && a.wuensche) || {};
@@ -746,10 +933,12 @@ const Kern = (() => {
     }
     return aus;
   }
-  // Nicht gelöschte Wünsche, älteste zuerst: [{id, text, zeit}]
+  // Nicht gelöschte Wünsche, zuerst notierte zuerst (erstellt, sonst zeit): [{id, text, zeit}]
   function wuenscheListe(h) {
     return Object.entries((h && h.wuensche) || {}).filter(([, w]) => !w.geloescht && w.text)
-      .map(([id, w]) => ({ id, text: w.text, zeit: w.zeit })).sort((a, b) => String(a.zeit).localeCompare(String(b.zeit)));
+      .map(([id, w]) => ({ id, text: w.text, zeit: w.zeit, notiert: String(w.erstellt || w.zeit) }))
+      .sort((a, b) => a.notiert.localeCompare(b.notiert) || a.id.localeCompare(b.id))
+      .map(({ id, text, zeit }) => ({ id, text, zeit }));
   }
 
   return {
@@ -759,6 +948,8 @@ const Kern = (() => {
     schrittSetzen, schrittWert, sternAn, sternSetzen, planListe, themaStand, naechstesThema, tempo, mischen,
     falschSammlung, markiertSammlung, lerntag, heuteFalsch, ringe, herkunftSemester, marathon, rankingZeilen, semesterVon, faecherGruppen, huntWochen, leererHunt,
     wuenscheZusammenfuehren, wuenscheListe,
+    FLAGGEN, probeStarten, probeAendern, probeAntwort, probeFlagge, probeWahl, probeFlaggeVon, probeAbgeben, probeErgebnis,
+    probenOffen, probenRekonstruieren, probeVerzeichnis,
   };
 })();
 if (typeof module !== 'undefined') module.exports = Kern;

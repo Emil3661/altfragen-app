@@ -520,3 +520,117 @@ test('Marathon: echte Fragendateien', { skip: echte.length ? false : 'build/ feh
     }
   }
 });
+
+// ---------- Probeklausur: Durchgänge ----------
+// Zusammenführen gegen die gemeinsamen Vektoren, in beiden Richtungen gleich
+// Optional versuche (liegen bei a) und geloescht: IDs, die danach einen Grabstein tragen müssen
+for (const fall of lade('proben.json')) {
+  test(`proben: ${fall.name}`, () => {
+    const a = { proben: fall.a, versuche: fall.versuche || {} };
+    for (const r of [K.zusammenfuehren(a, { proben: fall.b }), K.zusammenfuehren({ proben: fall.b }, a)]) {
+      assert.deepStrictEqual(r.proben, fall.erwartet);
+      const tot = Object.values(r.versuche).flat().filter(v => v.geloescht).map(v => v.id).sort();
+      assert.deepStrictEqual(tot, fall.geloescht || []);
+    }
+  });
+}
+
+test('Probeklausur: zweite Abgabe erscheint nicht als frühere Probeklausur', () => {
+  const fall = lade('proben.json').find(x => x.geloescht);
+  const f = K.zusammenfuehren({ proben: fall.a, versuche: fall.versuche }, { proben: fall.b });
+  assert.equal(K.probenRekonstruieren(daten, f).length, 0);
+  // Gegenprobe: ohne doppelt hielte die Rekonstruktion die zweite Abgabe für eine frühere Probeklausur
+  const [id, d] = Object.entries(f.proben)[0];
+  assert.equal(K.probenRekonstruieren(daten, { ...f, proben: { [id]: { ...d, doppelt: undefined } } }).length, 1);
+});
+
+test('Probeklausur: Fassung vor 1.24 ohne proben löscht keinen Durchgang', () => {
+  const f = K.leererFortschritt('test');
+  const d = K.probeStarten(f, daten.probeklausuren[0], '2026-12-11T10:00:00.000Z', 'g1');
+  const alt = { format: 1, fach: 'test', versuche: {}, schritte: {}, sterne: {}, md: { zeit: null, basis: {}, ueberschrieben: {} } };
+  assert.ok(K.zusammenfuehren(alt, f).proben[d.id]);
+  assert.ok(K.zusammenfuehren(f, alt).proben[d.id]);
+});
+
+test('Probeklausur: Abgabe bucht je Antwort einen Versuch, Ergebnis aus den Antworten, offen ohne Antwort', () => {
+  const f = K.leererFortschritt('test');
+  const d = K.probeStarten(f, daten.probeklausuren[0], '2026-12-11T10:00:00.000Z', 'g1');
+  const richtig = ix.fragen.get('1.Q01').frage.optionen.find(o => o.richtig).t;
+  const falsch = ix.fragen.get('1.Q02').frage.optionen.find(o => !o.richtig).t;
+  K.probeAntwort(f, d.id, '1.Q01', [richtig], '2026-12-11T10:01:00.000Z');
+  K.probeAntwort(f, d.id, '1.Q02', [falsch], '2026-12-11T10:02:00.000Z');
+  K.probeFlagge(f, d.id, '1.Q02', 'orange', '2026-12-11T10:02:30.000Z');
+  K.probeFlagge(f, d.id, '1.Q01', 'lila', '2026-12-11T10:02:40.000Z');
+  assert.strictEqual(K.probeFlaggeVon(d, '1.Q02'), 'orange');
+  assert.strictEqual(K.probeFlaggeVon(d, '1.Q01'), null);
+  assert.deepStrictEqual(K.probenOffen(f).map(x => x.id), [d.id]);
+  K.probeAbgeben(f, d.id, ix, '2026-12-11T10:03:00.000Z', 'g1');
+  assert.deepStrictEqual(Object.keys(d.versuche).sort(), ['1.Q01', '1.Q02']);
+  assert.deepStrictEqual(f.versuche['1.Q01'].map(v => v.quelle), ['probe']);
+  const r = K.probeErgebnis(ix, d);
+  assert.deepStrictEqual([r.gesamt, r.richtig, r.falsch, r.offen], [3, 1, 1, 1]);
+  assert.deepStrictEqual(K.probenOffen(f), []);
+  // Zweite Abgabe bucht nichts doppelt, die Abgabe übersteht das Zusammenführen mit dem Stand davor
+  K.probeAbgeben(f, d.id, ix, '2026-12-11T10:04:00.000Z', 'g1');
+  assert.strictEqual(f.versuche['1.Q01'].length, 1);
+  // Gespeicherte Durchgänge werden nicht noch einmal rekonstruiert
+  const v = K.probeVerzeichnis(daten, K.vervollstaendigen(f, 'test'));
+  assert.deepStrictEqual(v.map(x => [x.id, !!x.rekonstruiert]), [[d.id, false]]);
+});
+
+// Versuche aus Probeklausuren vor 1.24: Rekonstruktion nur, wenn eindeutig
+function probeVersuch(qid, geraet, zeit, wahl, quelle = 'probe') {
+  return { id: `${geraet}:${zeit}:${qid}`, zeit, wahl, unsicher: false, falsch: false, quelle, geaendert: zeit, geloescht: null };
+}
+function mitZweiProben() {
+  return { ...daten, probeklausuren: [daten.probeklausuren[0], { name: 'Probeklausur 2', minuten: 5, fragen: ['1.Q03', '2.Q03', '1.Q02'] }] };
+}
+test('Probeklausur: frühere Durchgänge nur, wenn sie sich eindeutig aus den Versuchen ergeben', () => {
+  const d2 = mitZweiProben();
+  // Erste Option als Antwort; Fragen ohne Optionen (offen, Bruchstück) bekommen einen beliebigen Text
+  const opt = id => (ix.fragen.get(id).frage.optionen[0] || { t: 'frei' }).t;
+  const f = K.leererFortschritt('test');
+  const add = v => { const id = v.id.split(':').slice(-1)[0]; (f.versuche[id] = f.versuche[id] || []).push(v); };
+  // Gerät a, 10:00: 1.Q01 und 2.Q01 nur in Probeklausur 1 → eindeutig, 1.Q02 fehlt (nicht beantwortet)
+  add(probeVersuch('1.Q01', 'a', '2026-12-01T10:00:00.000Z', [opt('1.Q01')]));
+  add(probeVersuch('2.Q01', 'a', '2026-12-01T10:00:00.001Z', [opt('2.Q01')]));
+  // Gerät a, 12:00: nur 1.Q02, steht in beiden Probeklausuren → mehrdeutig, fällt weg
+  add(probeVersuch('1.Q02', 'a', '2026-12-01T12:00:00.000Z', [opt('1.Q02')]));
+  // Gerät b, 10:00 wie a, aber zurückgesetzt (Grabstein) → zählt trotzdem, eigener Durchgang
+  add({ ...probeVersuch('1.Q01', 'b', '2026-12-01T10:00:00.000Z', [opt('1.Q01')]), geloescht: '2026-12-02T10:00:00.000Z' });
+  // Gerät c: Fragen aus beiden Probeklausuren in einer Gruppe → fällt weg; Antwort aus der App zählt nie
+  add(probeVersuch('1.Q01', 'c', '2026-12-03T10:00:00.000Z', [opt('1.Q01')]));
+  add(probeVersuch('1.Q03', 'c', '2026-12-03T10:00:00.000Z', [opt('1.Q03')]));
+  add(probeVersuch('2.Q03', 'c', '2026-12-05T10:00:00.000Z', [opt('2.Q03')], 'app'));
+  const v = K.probeVerzeichnis(d2, K.vervollstaendigen(f, 'test'));
+  assert.deepStrictEqual(v.map(x => [x.name, x.abgegeben, Object.keys(x.antworten).sort()]), [
+    ['Probeklausur 1', '2026-12-01T10:00:00.001Z', ['1.Q01', '2.Q01']],
+    ['Probeklausur 1', '2026-12-01T10:00:00.000Z', ['1.Q01']],
+  ]);
+  assert.ok(v.every(x => x.rekonstruiert && x.fragen.length === 3));
+  // Eine Minute Lücke trennt zwei Durchgänge desselben Geräts
+  const g = K.leererFortschritt('test');
+  g.versuche['1.Q01'] = [probeVersuch('1.Q01', 'a', '2026-12-01T10:00:00.000Z', [opt('1.Q01')]), probeVersuch('1.Q01', 'a', '2026-12-01T10:01:00.001Z', [opt('1.Q01')])];
+  assert.strictEqual(K.probeVerzeichnis(d2, g).length, 2);
+  // Dieselbe Frage zweimal binnen einer Minute: keine eindeutige Abgabe
+  g.versuche['1.Q01'][1].zeit = '2026-12-01T10:00:30.000Z';
+  assert.strictEqual(K.probeVerzeichnis(d2, g).length, 0);
+});
+
+// ---------- Lernwünsche: gekürzte Fassung aus dem Werkzeug ----------
+// aendern rechnet werkzeug/kern.py (wunsch_aendern); hier: die Fassung nachher gewinnt gegen vorher, in beiden Richtungen
+const W = lade('wuensche.json');
+for (const fall of W.aendern) {
+  test(`wünsche ändern: ${fall.name}`, () => {
+    for (const x of [K.wuenscheZusammenfuehren(fall.vorher, fall.nachher), K.wuenscheZusammenfuehren(fall.nachher, fall.vorher)]) {
+      assert.deepStrictEqual(x.wuensche[fall.id], fall.nachher.wuensche[fall.id]);
+    }
+  });
+}
+for (const fall of W.zusammenfuehren) {
+  test(`wünsche zusammenführen: ${fall.name}`, () => {
+    for (const x of [K.wuenscheZusammenfuehren(fall.a, fall.b), K.wuenscheZusammenfuehren(fall.b, fall.a)]) {
+      assert.deepStrictEqual(K.wuenscheListe(x).map(w => w.text), fall.liste);
+    }
+  });
+}

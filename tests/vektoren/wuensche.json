@@ -1,0 +1,67 @@
+{
+  "aendern": [
+    {
+      "name": "Kürzen setzt zeit neu und merkt die alte als erstellt",
+      "vorher": {"format": 1, "wuensche": {
+        "w1": {"text": "ich muss vor der mibi klausur unbedingt nochmal die Malaria meditrucks schauen", "zeit": "2026-12-10T20:11:26.799Z"},
+        "w2": {"text": "impfkalender meditrick vor klausur auch!", "zeit": "2026-12-11T12:24:08.186Z"}
+      }},
+      "id": "w1", "text": "Malaria-Meditricks", "jetzt": "2026-12-12T08:00:00.000Z",
+      "nachher": {"format": 1, "wuensche": {
+        "w1": {"text": "Malaria-Meditricks", "zeit": "2026-12-12T08:00:00.000Z", "erstellt": "2026-12-10T20:11:26.799Z"},
+        "w2": {"text": "impfkalender meditrick vor klausur auch!", "zeit": "2026-12-11T12:24:08.186Z"}
+      }}
+    },
+    {
+      "name": "Zweites Kürzen behält das erste erstellt, Leerraum fällt weg",
+      "vorher": {"format": 1, "wuensche": {
+        "w1": {"text": "Malaria-Meditricks", "zeit": "2026-12-12T08:00:00.000Z", "erstellt": "2026-12-10T20:11:26.799Z"}
+      }},
+      "id": "w1", "text": "  Malaria  ", "jetzt": "2026-12-13T08:00:00.000Z",
+      "nachher": {"format": 1, "wuensche": {
+        "w1": {"text": "Malaria", "zeit": "2026-12-13T08:00:00.000Z", "erstellt": "2026-12-10T20:11:26.799Z"}
+      }}
+    },
+    {
+      "name": "Gleicher Text ändert nichts",
+      "vorher": {"format": 1, "wuensche": {"w1": {"text": "Malaria", "zeit": "2026-12-12T08:00:00.000Z"}}},
+      "id": "w1", "text": "Malaria", "jetzt": "2026-12-13T08:00:00.000Z",
+      "nachher": {"format": 1, "wuensche": {"w1": {"text": "Malaria", "zeit": "2026-12-12T08:00:00.000Z"}}}
+    },
+    {
+      "name": "Uhr des Handys ging vor: neue zeit 1 ms nach der alten, damit die Kürzung trotzdem gewinnt",
+      "vorher": {"format": 1, "wuensche": {"w1": {"text": "Malaria, Plasmodien, Meditricks", "zeit": "2026-12-12T08:00:00.000Z"}}},
+      "id": "w1", "text": "Malaria", "jetzt": "2026-12-12T07:58:00.000Z",
+      "nachher": {"format": 1, "wuensche": {"w1": {"text": "Malaria", "zeit": "2026-12-12T08:00:00.001Z", "erstellt": "2026-12-12T08:00:00.000Z"}}}
+    }
+  ],
+  "fehler": [
+    {"name": "Unbekannte ID", "vorher": {"format": 1, "wuensche": {}}, "id": "w9", "text": "x"},
+    {"name": "Entfernter Wunsch", "vorher": {"format": 1, "wuensche": {"w1": {"text": "a", "zeit": "2026-12-10T10:00:00.000Z", "geloescht": "2026-12-10T11:00:00.000Z"}}}, "id": "w1", "text": "x"},
+    {"name": "Leerer Text", "vorher": {"format": 1, "wuensche": {"w1": {"text": "a", "zeit": "2026-12-10T10:00:00.000Z"}}}, "id": "w1", "text": "   "}
+  ],
+  "zusammenfuehren": [
+    {
+      "name": "Gekürzte Fassung gewinnt gegen die alte vom Handy und behält ihren Platz in der Liste",
+      "a": {"format": 1, "wuensche": {
+        "w1": {"text": "Malaria-Meditricks", "zeit": "2026-12-12T08:00:00.000Z", "erstellt": "2026-12-10T20:11:26.799Z"},
+        "w2": {"text": "impfkalender meditrick vor klausur auch!", "zeit": "2026-12-11T12:24:08.186Z"}
+      }},
+      "b": {"format": 1, "wuensche": {
+        "w1": {"text": "ich muss vor der mibi klausur unbedingt nochmal die Malaria meditrucks schauen", "zeit": "2026-12-10T20:11:26.799Z"},
+        "w2": {"text": "impfkalender meditrick vor klausur auch!", "zeit": "2026-12-11T12:24:08.186Z"}
+      }},
+      "liste": ["Malaria-Meditricks", "impfkalender meditrick vor klausur auch!"]
+    },
+    {
+      "name": "Entfernt gewinnt auch gegen die gekürzte Fassung",
+      "a": {"format": 1, "wuensche": {
+        "w1": {"text": "Malaria-Meditricks", "zeit": "2026-12-12T08:00:00.000Z", "erstellt": "2026-12-10T20:11:26.799Z"}
+      }},
+      "b": {"format": 1, "wuensche": {
+        "w1": {"text": "ich muss vor der mibi klausur unbedingt nochmal die Malaria meditrucks schauen", "zeit": "2026-12-11T09:00:00.000Z", "geloescht": "2026-12-11T09:00:00.000Z"}
+      }},
+      "liste": []
+    }
+  ]
+}

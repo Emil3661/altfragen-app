@@ -6,7 +6,7 @@
   const M = Markdown;
   const D = Drive;
   const BEREICH = 'https://www.googleapis.com/auth/drive.file';
-  const VERSION = '1.23';
+  const VERSION = '1.24';
 
   // ---------- Ablage im Browser (IndexedDB) ----------
   // Schlüssel-Wert-Speicher: konfig, fragen:<fach>, fortschritt:<fach>. Größer als localStorage erlaubt.
@@ -102,7 +102,8 @@
     return `${WOCHENTAG[d.getUTCDay()]} ${tag.slice(8, 10)}.${tag.slice(5, 7)}.`;
   }
   function uhrzeit(iso) {
-    return new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    // Berliner Zeit wie die Tage (K.tagVon), auch wenn das Gerät in einer anderen Zone steht
+    return new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' });
   }
 
   // ---------- Navigation mit Zurück-Taste ----------
@@ -110,16 +111,23 @@
   // Der Stapel spiegelt den Browserverlauf: Eintrag n im Verlauf = Tiefe n im Stapel (state.n).
   const stapel = [];
   let nachZurueck = null;
+  // Die Höhe beim Zurückkehren setzt die App selbst (Eintrag y im Stapel), nicht der Browser
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+  // Höhe des Bildschirms merken, den man gerade verlässt: ‹ und die Zurück-Geste führen auf dieselbe Höhe zurück.
+  // Ein ungezeichneter Eintrag (verdeckt) hat keine eigene Höhe und beginnt oben
+  const hoeheMerken = () => { const s = stapel[stapel.length - 1]; if (s && !s.verdeckt) s.y = window.scrollY; };
   // Bewegung: Ein neuer Bildschirm gleitet aus der Richtung herein, in die es geht (richtung 'vor', 'zurueck', beim
   // Start 'auf' = nur einblenden). frisch = Schlüssel der Aktion, die gerade etwas verändert hat ('antwort:<id>',
   // 'stern:<id>' …): Nur der nächste Aufbau zeigt dafür eine Animation, spätere Aufbauten desselben Bildschirms nicht
   let richtung = 'auf';
   let frisch = null;
-  // bleiben = derselbe Bildschirm wird nur aktualisiert, die Scrollposition bleibt
+  // bleiben = derselbe Bildschirm wird nur aktualisiert, die Scrollposition bleibt.
+  // In einer offenen Probeklausur sichert jeder Aufbau Uhr und Stelle (probeSichern)
   function zeige(name, param = {}, ersetzen = false, bleiben = false) {
     if (ersetzen && stapel.length) stapel[stapel.length - 1] = { name, param };
-    else { stapel.push({ name, param }); history.pushState({ n: stapel.length }, ''); }
+    else { hoeheMerken(); stapel.push({ name, param }); history.pushState({ n: stapel.length }, ''); }
     probeSichern();
+    probeMerken();
     zeichnen(bleiben);
   }
   function zurueck() {
@@ -134,13 +142,9 @@
     history.go(-n);
   }
   window.addEventListener('popstate', e => {
-    // Eine laufende Probeklausur verschwindet nicht durch die Zurück-Geste
+    // Zurück aus einer offenen Probeklausur hält sie an; sie wartet auf der Seite Probeklausur
     const oben = stapel[stapel.length - 1];
-    if (runde && runde.probe && !runde.probe.abgegeben && oben && oben.name === 'frage') {
-      history.pushState({ n: stapel.length }, '');
-      kurzHinweis('Probeklausur läuft. Abbrechen: oben links ‹ zweimal tippen');
-      return;
-    }
+    if (probeOffen() && oben && oben.name === 'frage') probeVerlassen();
     const n = (e.state && e.state.n) || 1;
     if (n < stapel.length) stapel.length = Math.max(1, n);
     const danach = nachZurueck;
@@ -154,6 +158,7 @@
   // gleitet nur der neue Bildschirm kurz herein; beim Start, bei reduzierter Bewegung und mit bleiben gar nichts
   function zeichnen(bleiben = false) {
     const s = stapel[stapel.length - 1] || { name: 'start', param: {} };
+    delete s.verdeckt;
     const y = window.scrollY;
     const r = richtung || 'vor';
     richtung = null;
@@ -165,7 +170,8 @@
       const bild = BILDER[s.name] || BILDER.start;
       app.append(...[].concat(bild(s.param)).filter(Boolean));
       frisch = null;
-      window.scrollTo(0, bleiben ? y : 0);
+      // Neuer Bildschirm oben, zurück auf der gemerkten Höhe
+      window.scrollTo(0, bleiben ? y : (s.y || 0));
     };
     const ohne = bleiben || r === 'still' || r === 'auf' || bewegungAus();
     if (ohne || !document.startViewTransition) {
@@ -375,7 +381,7 @@
     if (!fernText.trim()) throw new Error('Fortschritt auf Drive ist leer, Abgleich ausgesetzt');
     const fern = JSON.parse(fernText);
     // Stand vorher, um am Ende zu sehen, ob der Abgleich Antworten oder Sterne verändert hat
-    const lernstand = () => JSON.stringify([fa.fortschritt.versuche, fa.fortschritt.sterne]);
+    const lernstand = () => JSON.stringify([fa.fortschritt.versuche, fa.fortschritt.sterne, fa.fortschritt.proben]);
     const vorher = lernstand();
     // 2. Zusammenführen und hochladen, bevor die .md angefasst wird
     await hochladen(fk, K.zusammenfuehren(fa.fortschritt, fern));
@@ -423,6 +429,8 @@
     abgleichUhr = setTimeout(abgleich, 20000);
   }
   document.addEventListener('visibilitychange', async () => {
+    // App zu: eine laufende Probeklausur hält an, der Stand geht gleich mit nach Drive
+    if (document.visibilityState === 'hidden' && probeOffen() && runde.probe.lauf) probePause();
     if (document.visibilityState === 'hidden' && sync.offen && D.gueltig()) { clearTimeout(abgleichUhr); abgleich(); }
     if (document.visibilityState === 'visible') {
       await lokalEinmischen();
@@ -566,8 +574,10 @@
         el('span', { text: 'Marathon' }),
         el('span', { class: 'marathon-stand', text: (ma.runde > 1 ? `Runde ${ma.runde} · ` : '') + `${ma.erledigt}/${ma.gesamt}` })));
     }
+    // Ist eine Probeklausur angehalten, steht das klein unter dem Namen
+    const pausiert = (d.probeklausuren || []).length && K.probenOffen(f).length;
     teile.push(el('div', { class: 'raster' },
-      knopf('Probeklausur', () => zeige('probe-wahl')),
+      el('button', { class: 'knopf', onclick: () => zeige('probe-wahl') }, 'Probeklausur', pausiert ? el('span', { class: 'knopf-unter', text: 'pausiert' }) : null),
       knopf('Ranking', () => zeige('ranking'))));
     teile.push(statusZeile());
     return teile;
@@ -935,18 +945,7 @@
         : el('div', { class: 'leiste' }, knopf('Gesehen', () => setze('meditricks', 'ja')), knopf('Gibt es nicht', () => setze('meditricks', 'keins')))));
 
     // 2 Kern
-    const kern = el('section', { class: 'karte' }, el('h3', { text: '2 · Kern' }), md(t.kern));
-    if (t.falle) kern.append(el('p', {}, el('strong', { text: 'Falle: ' }), mdZeile(t.falle)));
-    if (t.tabellen) kern.append(md(t.tabellen));
-    // Nur Unterthemen mit eigenem Text: Ein Titel ohne Text gliedert im Lernskript nur die Fragen
-    // und ergäbe ein leeres Klappfeld. /\S/ = mindestens ein Zeichen, das kein Leerraum ist
-    const mitText = (t.abschnitte || []).filter(a => /\S/.test(a.text || ''));
-    for (const a of mitText) kern.append(el('details', { class: 'mehr' }, el('summary', { text: a.titel }), md(a.text)));
-    if (t.gefragt && t.gefragt.length) kern.append(el('details', { class: 'mehr' }, el('summary', { text: 'So wurde gefragt' }), md(t.gefragt.map(g => (/^\s*[-*] /.test(g) ? g : '- ' + g)).join('\n'))));
-    // Was das M2 zu diesem Thema zusätzlich prüft, nur bei Themen mit Klappfeld in der M2-Datei
-    if (t.m2kern) kern.append(el('details', { class: 'mehr m2' }, el('summary', { text: 'M2' }), m2Feld(t.m2kern)));
-    // Blueprint-Kernfakten, die zu diesem Thema gehören: freiwilliger Lesestoff, berührt weder Plan noch Lernstand
-    for (const b of t.blueprint || []) kern.append(kernfaktFeld(b, `Aus dem Blueprint · ${b.titel}`, 'mehr'));
+    const kern = kernKarte(t, '2 · Kern');
     kern.append(st.kern
       ? el('div', { class: 'leiste' }, erledigt('kern', 'Gelesen'), knopf('Zurücksetzen', () => setze('kern', null), 'leise'))
       : knopf('Kern gelesen', () => setze('kern', 'ja')));
@@ -967,6 +966,33 @@
     teile.push(statusZeile());
     return teile;
   }
+
+  // Kern eines Themas als Karte: Kerntext, Falle, Tabellen, Unterthemen, So wurde gefragt, M2, Blueprint.
+  // Im Thema mit dem Knopf „Kern gelesen“ darunter, hinter „Kern ›“ an einer gelösten Frage ohne
+  function kernKarte(t, titel) {
+    const kern = el('section', { class: 'karte' }, el('h3', { text: titel }), md(t.kern));
+    if (t.falle) kern.append(el('p', {}, el('strong', { text: 'Falle: ' }), mdZeile(t.falle)));
+    if (t.tabellen) kern.append(md(t.tabellen));
+    // Nur Unterthemen mit eigenem Text: Ein Titel ohne Text gliedert im Lernskript nur die Fragen
+    // und ergäbe ein leeres Klappfeld. /\S/ = mindestens ein Zeichen, das kein Leerraum ist
+    const mitText = (t.abschnitte || []).filter(a => /\S/.test(a.text || ''));
+    for (const a of mitText) kern.append(el('details', { class: 'mehr' }, el('summary', { text: a.titel }), md(a.text)));
+    if (t.gefragt && t.gefragt.length) kern.append(el('details', { class: 'mehr' }, el('summary', { text: 'So wurde gefragt' }), md(t.gefragt.map(g => (/^\s*[-*] /.test(g) ? g : '- ' + g)).join('\n'))));
+    // Was das M2 zu diesem Thema zusätzlich prüft, nur bei Themen mit Klappfeld in der M2-Datei
+    if (t.m2kern) kern.append(el('details', { class: 'mehr m2' }, el('summary', { text: 'M2' }), m2Feld(t.m2kern)));
+    // Blueprint-Kernfakten, die zu diesem Thema gehören: freiwilliger Lesestoff, berührt weder Plan noch Lernstand
+    for (const b of t.blueprint || []) kern.append(kernfaktFeld(b, `Aus dem Blueprint · ${b.titel}`, 'mehr'));
+    return kern;
+  }
+
+  // ---------- Bildschirm: Kern zu einer Frage ----------
+  // Über „Kern ›“ unter jeder gelösten Frage; ‹ und die Zurück-Geste führen zurück zur Frage
+  function bildKern({ rang }) {
+    const t = fach().ix.themen.get(rang);
+    if (!t) return bildStart();
+    return [kopf(`${t.rang} · ${t.titel}`), kernKarte(t, 'Kern'), statusZeile()];
+  }
+  const kernKnopf = t => el('button', { class: 'kern-knopf', onclick: () => zeige('kern', { rang: t.rang }), text: 'Kern ›' });
 
   function lernskriptId() {
     const fk = konfig && konfig.faecher.find(x => x.id === aktivFach);
@@ -1002,47 +1028,124 @@
   // Optionen wie im Thema in der Reihenfolge des Lernskripts, ab Runde 2 neu gemischt
   function marathonStarten() {
     const ma = K.marathon(fach().daten, fach().fortschritt);
-    rundeStarten('marathon', ma.offen.map(x => x.frage.id), 0, null, null,
+    rundeStarten('marathon', ma.offen.map(x => x.frage.id), 0, null,
       { runde: ma.runde, erledigt: ma.erledigt, gesamt: ma.gesamt, ohneHerkunft: ma.ohneHerkunft });
   }
 
-  function rundeStarten(art, liste, pos = 0, rang = null, probe = null, marathon = null) {
-    if (!liste.length) return;
+  // runde = {art, liste, pos, rang, versuch, auswahl, aufgedeckt, samen, mischen, probe, marathon, zumEnde}.
+  // zumEnde: Runde aus dem Ende einer Runde heraus (falsche Fragen ansehen), „Fertig“ führt dorthin zurück
+  function neueRunde(art, liste, pos = 0, rang = null, marathon = null) {
     const mischen = art === 'marathon' ? marathon.runde > 1 : art !== 'thema';
-    runde = { art, liste, pos, rang, versuch: {}, auswahl: {}, aufgedeckt: {}, samen: {}, mischen, probe, marathon };
+    return { art, liste, pos, rang, versuch: {}, auswahl: {}, aufgedeckt: {}, samen: {}, mischen, probe: null, marathon, zumEnde: false };
+  }
+  function rundeStarten(art, liste, pos = 0, rang = null, marathon = null) {
+    if (!liste.length) return;
+    runde = neueRunde(art, liste, pos, rang, marathon);
     // Runde eines Themas, etwa von der Startseite aus: Das Thema kommt ungezeichnet in den Verlauf darunter,
-    // damit ‹ und die Zurück-Geste des Handys aus den Fragen direkt dorthin führen
+    // damit ‹ und die Zurück-Geste des Handys aus den Fragen direkt dorthin führen. Nicht vom Ende des Themas aus
     const oben = stapel[stapel.length - 1];
-    if (rang && !probe && !(oben && oben.name === 'thema' && oben.param.rang === rang)) {
-      stapel.push({ name: 'thema', param: { rang } });
+    if (rang && !(oben && (oben.name === 'thema' || oben.name === 'runde-ende') && oben.param.rang === rang)) {
+      hoeheMerken();
+      stapel.push({ name: 'thema', param: { rang }, verdeckt: true });
       history.pushState({ n: stapel.length }, '');
     }
     zeige('frage');
   }
 
-  // Startwert fürs Mischen je Frage einmal pro Runde festlegen, damit sich die Reihenfolge nach dem Antworten nicht ändert
+  // Startwert fürs Mischen je Frage einmal pro Runde festlegen, damit sich die Reihenfolge nach dem Antworten nicht
+  // ändert. In der Probeklausur der Name wie bis 1.23, so sehen alte Durchgänge aus wie damals
   function optionenFuer(q) {
     if (!runde.mischen) return q.optionen;
-    if (!(q.id in runde.samen)) runde.samen[q.id] = runde.probe ? runde.probe.name : String(K.gueltige(fach().fortschritt.versuche[q.id]).length);
+    if (!(q.id in runde.samen)) runde.samen[q.id] = runde.probe ? durchgang().name : String(K.gueltige(fach().fortschritt.versuche[q.id]).length);
     return K.mischen(q.optionen, `${q.id}:${runde.samen[q.id]}`);
   }
 
-  // Laufende Probeklausur sichern, damit sie übersteht, wenn Android die App im Hintergrund beendet
+  // ---------- Probeklausur: offener Durchgang ----------
+  // runde.probe = {id, lauf, kopie, liste}: id des Durchgangs in fortschritt.proben; lauf = Date.now() seit dem
+  // Fortsetzen, null = angehalten; kopie = rekonstruierter Durchgang (nur ansehen); liste = Nummern ausgeklappt.
+  // Die Uhr läuft nur im Speicher dieses Geräts, im Durchgang steht rest beim letzten Sichern
+  function durchgangVon(id) {
+    const fa = fach();
+    return fa.fortschritt.proben[id] || K.probenRekonstruieren(fa.daten, fa.fortschritt).find(d => d.id === id) || null;
+  }
+  const durchgang = () => (runde && runde.probe ? runde.probe.kopie || fach().fortschritt.proben[runde.probe.id] || null : null);
+  // Offen = weder abgegeben noch abgebrochen, laufend oder angehalten
+  const probeOffen = () => { const d = durchgang(); return !!(d && !d.abgegeben && !d.abgebrochen); };
+  const probeRest = d => Math.max(0, d.rest - (runde.probe.lauf ? Date.now() - runde.probe.lauf : 0));
+  const uhrText = ms => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+  function probeRunde(d, laufen) {
+    const r = neueRunde('probe', [...d.fragen], Math.min(d.pos || 0, d.fragen.length - 1));
+    r.mischen = true;
+    r.probe = { id: d.id, lauf: laufen ? Date.now() : null, kopie: d.rekonstruiert ? d : null, liste: false };
+    return r;
+  }
+  // Uhr und Stelle in den Durchgang schreiben und im Gerät speichern; mit anhalten steht die Uhr danach.
+  // Nach Drive geht der Stand mit dem nächsten Abgleich, beim Verlassen der App sofort
+  function probeSichern(anhalten = false) {
+    if (!probeOffen()) return;
+    K.probeAendern(fach().fortschritt, runde.probe.id, { rest: probeRest(durchgang()), pos: runde.pos }, jetzt());
+    runde.probe.lauf = anhalten || !runde.probe.lauf ? null : Date.now();
+    lokalSpeichern(aktivFach);
+  }
+  // Anhalten; neu gezeichnet wird nur, wenn die Frage gerade auf dem Bildschirm steht
+  function probePause() {
+    probeSichern(true);
+    abgleichPlanen();
+    const oben = stapel[stapel.length - 1];
+    if (oben && oben.name === 'frage') zeige('frage', {}, true, true);
+  }
+  function probeWeiter() {
+    runde.probe.lauf = Date.now();
+    zeige('frage', {}, true, true);
+  }
+  function probeBeginnen(p) {
+    const d = K.probeStarten(fach().fortschritt, p, jetzt(), geraet);
+    lokalSpeichern(aktivFach);
+    abgleichPlanen();
+    runde = probeRunde(d, true);
+    zeige('frage');
+  }
+  // Durchgang öffnen: offene laufen gleich weiter, abgegebene zeigen die Lösungen ab Frage pos
+  function probeOeffnen(d, pos = null) {
+    runde = probeRunde(d, !d.abgegeben);
+    if (pos !== null) runde.pos = pos;
+    zeige('frage');
+  }
+
+  // Welcher Durchgang auf diesem Gerät offen ist, damit er nach dem Schließen der App angehalten wieder erscheint
   const PROBE_MERKER = 'altfragen_probe';
-  function probeSichern() {
+  function probeMerken() {
     try {
-      if (runde && runde.probe && !runde.probe.abgegeben) localStorage.setItem(PROBE_MERKER, JSON.stringify({ fach: aktivFach, runde }));
+      if (probeOffen()) localStorage.setItem(PROBE_MERKER, JSON.stringify({ fach: aktivFach, id: runde.probe.id }));
       else localStorage.removeItem(PROBE_MERKER);
-    } catch (e) { /* ohne Speicher geht die Probe beim Beenden verloren */ }
+    } catch (e) { /* ohne Speicher erscheint der Durchgang auf der Seite Probeklausur */ }
   }
   function probeWiederherstellen() {
-    try {
-      const g = JSON.parse(localStorage.getItem(PROBE_MERKER) || 'null');
-      if (!g || !faecher[g.fach]) return false;
-      aktivFach = g.fach;
-      runde = g.runde;
-      return true;
-    } catch (e) { return false; }
+    let g = null;
+    try { g = JSON.parse(localStorage.getItem(PROBE_MERKER) || 'null'); } catch (e) { return false; }
+    if (!g || !faecher[g.fach]) return false;
+    const fa = faecher[g.fach];
+    let id = g.id;
+    // Bis 1.23 stand hier die ganze Runde mit Endzeit und Auswahl: als angehaltenen Durchgang übernehmen,
+    // mit der Restzeit, die die alte Uhr noch hatte
+    if (!id && g.runde && g.runde.probe && !g.runde.probe.abgegeben && Array.isArray(g.runde.liste)) {
+      const alt = g.runde;
+      const p = (fa.daten.probeklausuren || []).find(x => x.name === alt.probe.name);
+      const voll = (p ? p.minuten : 0) * 60000;
+      const z = jetzt();
+      const d = K.probeStarten(fa.fortschritt, { name: alt.probe.name, fragen: alt.liste, minuten: p ? p.minuten : null }, z, geraet);
+      d.rest = Math.max(0, Math.min(voll || Infinity, Number(alt.probe.ende) - Date.now()) || 0);
+      d.pos = Number.isInteger(alt.pos) ? alt.pos : 0;
+      for (const [qid, wahl] of Object.entries(alt.auswahl || {})) if (Array.isArray(wahl) && wahl.length) K.probeAntwort(fa.fortschritt, d.id, qid, wahl, z);
+      id = d.id;
+      lokalSpeichern(g.fach);
+      abgleichPlanen();
+    }
+    const d = fa.fortschritt.proben[id];
+    if (!d || d.abgegeben || d.abgebrochen) { try { localStorage.removeItem(PROBE_MERKER); } catch (e) { /* egal */ } return false; }
+    aktivFach = g.fach;
+    runde = probeRunde(d, false);
+    return true;
   }
 
   function bildFrage() {
@@ -1056,26 +1159,39 @@
     const vid = runde.versuch[id];
     const v = vid ? (f.versuche[id] || []).find(x => x.id === vid && !x.geloescht) : null;
     const probe = !!runde.probe;
+    const d = durchgang();
+    // Abgebrochen, während die Frage offen war (etwa auf einem anderen Gerät): zurück zur Startseite
+    if (probe && (!d || d.abgebrochen)) { runde = null; return bildStart(); }
+    const offen = probe && !d.abgegeben;
     const teile = [];
     // Im Marathon zählt die Stelle über das ganze Fach: vorher gekreuzte plus Stelle in dieser Runde
     const stelle = runde.marathon ? ` · ${runde.marathon.erledigt + runde.pos + 1}/${runde.marathon.gesamt}` : ` · ${runde.pos + 1}/${runde.liste.length}`;
-    const kopfText = probe ? `${runde.probe.name} · ${runde.pos + 1} von ${runde.liste.length}` : `${t.rang} · Frage ${q.nr}` + (runde.art === 'thema' ? ` von ${t.fragen.length}` : stelle);
-    teile.push(el('div', { class: 'kopf' }, el('button', { class: 'zurueck', onclick: rundeVerlassen, 'aria-label': 'Runde verlassen', text: '‹' }),
+    const kopfText = probe ? `${d.name} · ${runde.pos + 1} von ${runde.liste.length}` : `${t.rang} · Frage ${q.nr}` + (runde.art === 'thema' ? ` von ${t.fragen.length}` : stelle);
+    teile.push(el('div', { class: 'kopf' }, el('button', { class: 'zurueck', onclick: zurueck, 'aria-label': 'Runde verlassen', text: '‹' }),
       el('div', { class: 'kopf-text' }, el('div', { class: 'marke', text: kopfText }), probe ? null : el('div', { class: 'unter klein0', text: t.titel })),
-      sternKnopf(id)));
-    if (probe) teile.push(probeUhr());
+      offen && !runde.probe.lauf ? null : sternKnopf(id)));
+    if (probe) {
+      teile.push(probeLeiste(d));
+      // Angehalten: Frage verdeckt, bis die Uhr oder der Knopf sie freigibt
+      if (offen && !runde.probe.lauf) {
+        teile.push(el('div', { class: 'karte pause' }, el('p', { class: 'pause-zeichen', text: '⏸' }),
+          el('p', { text: `Pausiert · ${uhrText(probeRest(d))} übrig` }), knopf('Weiter', probeWeiter, 'haupt'), knopf('Abbrechen', probeAbbrechen, 'leise')));
+        teile.push(statusZeile('leise'));
+        return teile;
+      }
+      if (runde.probe.liste) teile.push(nummern(d));
+    }
     // Wie oft und in welchen Semestern gefragt, wie oft schon falsch beantwortet, sonst wie oft richtig; in der
-    // laufenden Probeklausur erst nach Abgabe. Ältere Fragendaten ohne "herkunft" zeigen nur die Zahl
+    // offenen Probeklausur erst nach Abgabe. Ältere Fragendaten ohne "herkunft" zeigen nur die Zahl
     const nFalsch = K.falschZahl(q, f.versuche[id]);
     const nRichtig = K.ergebnisse(q, f.versuche[id]).filter(x => x.e === 'richtig').length;
     const verlauf = nFalsch || nRichtig;
-    const zeigen = !probe || runde.probe.abgegeben;
     const gefragt = [q.mal > 1 ? `${q.mal}× gefragt` : null, q.herkunft || null].filter(Boolean).join(' · ');
     // Eigene Frage aus einem Bruchstück: kleines E vorn in derselben Zeile, schon vor dem Lösen sichtbar
     // Eigener Fall im Examensstil: nur das Kästchen „M2“, ohne Text
     const eigen = q.eigen ? el('span', { class: 'eigen' }, el('span', { class: 'eigen-e', text: 'E' }), ' eigene Frage aus Bruchstück')
       : q.m2fall ? el('span', { class: 'eigen' }, el('span', { class: 'eigen-e', text: 'M2' })) : null;
-    if (zeigen && (gefragt || verlauf || eigen)) {
+    if (!offen && (gefragt || verlauf || eigen)) {
       teile.push(el('div', { class: 'marke herkunft' }, eigen, eigen && (gefragt || verlauf) ? ' · ' : null,
         gefragt || null, gefragt && verlauf ? ' · ' : null,
         verlauf ? verlaufKnopf(id, nFalsch, nRichtig, probe) : null));
@@ -1084,45 +1200,129 @@
     if (q.aussagen) teile.push(el('ol', { class: 'aussagen' }, ...q.aussagen.map(a => el('li', {}, mdZeile(a)))));
 
     if (q.typ === 'fragment') {
+      // In der offenen Probeklausur ohne Lösung und Kern, nur Fähnchen (Probeklausuren enthalten bisher keine)
+      if (offen) { teile.push(flaggen(d, id), weiterLeiste(true)); return teile; }
       teile.push(el('div', { class: 'karte' }, el('p', { text: 'Lösung nicht überliefert' }), q.loesung && q.loesung.w ? el('p', { class: 'unter' }, mdZeile(q.loesung.w)) : null));
+      teile.push(kernKnopf(t));
       teile.push(weiterLeiste(true));
       return teile;
     }
     if (q.typ === 'offen' || !q.optionen.length) {
-      teile.push(...offeneFrage(q, v, id));
+      teile.push(...offeneFrage(q, v, id, t));
       return teile;
     }
 
     const opts = optionenFuer(q);
     const mehrere = q.optionen.filter(o => o.richtig).length > 1;
-    // Nach dem Abgeben einer Probeklausur Lösung auch bei übersprungenen Fragen zeigen
-    const geloest = probe ? runde.probe.abgegeben : !!v;
-    const auswahl = runde.auswahl[id] || (runde.auswahl[id] = []);
+    // In der Probeklausur stehen die Antworten im Durchgang; nach der Abgabe Lösung auch bei übersprungenen Fragen
+    const geloest = probe ? !offen : !!v;
+    const auswahl = probe ? K.probeWahl(d, id) : runde.auswahl[id] || (runde.auswahl[id] = []);
+    const gewaehlt = probe ? auswahl : (v ? v.wahl : auswahl);
     if (mehrere && !geloest) teile.push(el('p', { class: 'unter', text: 'Mehrere Antworten richtig' }));
     // Gerade beantwortet: Die Auflösung (grün, falsch, Begründungen) erscheint einmal mit Bewegung
     const neu = frisch === 'antwort:' + id;
     const liste = el('div', { class: 'wahl' + (neu ? ' frisch' : '') });
     for (const o of opts) {
       let klasse = 'knopf option';
-      const gewaehlt = (v ? v.wahl : auswahl).some(x => K.normal(x) === K.normal(o.t));
+      const gw = gewaehlt.some(x => K.normal(x) === K.normal(o.t));
       if (geloest) {
         if (o.richtig) klasse += ' richtig';
-        else if (gewaehlt) klasse += ' daneben';
+        else if (gw) klasse += ' daneben';
         else klasse += ' blass';
-      } else if (gewaehlt) klasse += ' gewaehlt' + (frisch === `wahl:${id}:${K.normal(o.t)}` ? ' frisch' : '');
+      } else if (gw) klasse += ' gewaehlt' + (frisch === `wahl:${id}:${K.normal(o.t)}` ? ' frisch' : '');
       // Nach dem Lösen steht die Begründung direkt unter der Option
       if (geloest && o.erg) klasse += ' mit-e';
       liste.append(el('button', { class: klasse, disabled: geloest || null, onclick: () => tippen(q, o, mehrere) },
         el('span', { class: 'opt-text' }, mdZeile(o.t)), geloest ? grundZeile(q, o) : null, geloest && o.erg ? ergMarke() : null));
     }
     teile.push(liste);
-    if (!geloest && (mehrere || probe)) {
-      if (mehrere && !probe) teile.push(knopf('Prüfen', () => antworten(q, auswahl), 'haupt' + (auswahl.length ? '' : ' aus')));
+    if (offen) teile.push(flaggen(d, id));
+    if (!geloest && mehrere && !probe) teile.push(knopf('Prüfen', () => antworten(q, auswahl), 'haupt' + (auswahl.length ? '' : ' aus')));
+    if (geloest) {
+      teile.push(...loesung(q, probe ? (auswahl.length ? { wahl: auswahl } : null) : v, neu));
+      teile.push(kernKnopf(t));
     }
-    if (geloest) teile.push(...loesung(q, v, neu));
     teile.push(weiterLeiste(geloest || probe));
     teile.push(statusZeile('leise'));
     return teile;
+  }
+
+  // Leiste unter dem Kopf der Probeklausur: links die Uhr (antippen hält an und setzt fort), rechts der Knopf, der die
+  // Nummern aller Fragen ausklappt. Nach der Abgabe statt der Uhr „Lösungen“, die Nummern dann grün und rot
+  function probeLeiste(d) {
+    const offen = !d.abgegeben;
+    const beantwortet = d.fragen.filter(qid => K.probeWahl(d, qid).length).length;
+    const uhr = offen
+      ? el('button', { class: 'uhr' + (runde.probe.lauf ? '' : ' steht'), onclick: () => (runde.probe.lauf ? probePause() : probeWeiter()),
+        'aria-label': runde.probe.lauf ? 'Uhr anhalten' : 'Weiter' }, el('span', { class: 'uhr-zeichen', text: runde.probe.lauf ? '⏸' : '▶' }), el('span', { class: 'uhr-zeit' }))
+      : el('div', { class: 'uhr steht', text: 'Lösungen' });
+    if (offen) probeUhrStellen(uhr);
+    const auf = runde.probe.liste;
+    const liste = offen && !runde.probe.lauf ? null : el('button', { class: 'liste-knopf' + (auf ? ' an' : ''), 'aria-expanded': auf ? 'true' : 'false',
+      onclick: () => { runde.probe.liste = !auf; zeige('frage', {}, true, true); } }, `Fragen ${beantwortet}/${d.fragen.length} `, el('span', { class: 'pfeil', text: auf ? '▴' : '▾' }));
+    return el('div', { class: 'probe-leiste' }, uhr, liste);
+  }
+  // Uhr der offenen Probeklausur: jede Sekunde neu stellen, alle 15 s Rest und Stelle sichern (nur im Gerät). Bei 0:00
+  // wird abgegeben wie in der echten Klausur. Die Uhr hört auf, sobald sie nicht mehr auf dem Bildschirm steht
+  function probeUhrStellen(u) {
+    const stellen = () => {
+      const d = durchgang();
+      if (!d || d.abgegeben || d.abgebrochen) return;
+      const rest = probeRest(d);
+      u.lastChild.textContent = uhrText(rest);
+      if (rest === 0 && runde.probe.lauf) setTimeout(probeAbgeben, 0);
+    };
+    stellen();
+    clearInterval(probeUhrStellen.takt);
+    let n = 0;
+    probeUhrStellen.takt = setInterval(() => {
+      if (!document.body.contains(u)) { clearInterval(probeUhrStellen.takt); return; }
+      stellen();
+      if (runde && runde.probe && runde.probe.lauf && ++n % 15 === 0) probeSichern();
+    }, 1000);
+  }
+  // Nummern aller Fragen: beantwortet gefüllt, offen nur umrandet, Flagge als Ecke in ihrer Farbe; nach der Abgabe
+  // richtig grün, falsch rot. Antippen springt zur Frage und klappt die Nummern wieder ein
+  function nummern(d) {
+    const r = d.abgegeben ? K.probeErgebnis(fach().ix, d) : null;
+    const raster = el('div', { class: 'nummern' });
+    d.fragen.forEach((qid, i) => {
+      const fl = K.probeFlaggeVon(d, qid);
+      const stand = r ? (r.je[qid] || 'leer') : (K.probeWahl(d, qid).length ? 'beantwortet' : 'leer');
+      raster.append(el('button', {
+        class: `nummer ${stand}` + (i === runde.pos ? ' jetzt' : ''), 'aria-label': `Frage ${i + 1}` + (fl ? `, Flagge ${FLAGGEN_NAMEN[fl]}` : ''),
+        onclick: () => { if (i !== runde.pos) richtung = i < runde.pos ? 'zurueck' : 'vor'; runde.pos = i; runde.probe.liste = false; zeige('frage', {}, true); },
+      }, String(i + 1), fl ? el('span', { class: 'nr-flagge f-' + fl }) : null));
+    });
+    return el('div', { class: 'karte nummern-karte' }, raster,
+      el('p', { class: 'unter klein0', text: r ? 'grün richtig · rot falsch · grau ohne Antwort · Ecke = Flagge' : 'gefüllt beantwortet · leer offen · Ecke = Flagge' }));
+  }
+  // Vier Fähnchen unter der Frage: antippen setzt, die gesetzte noch einmal antippen nimmt sie weg
+  const FLAGGEN_NAMEN = { rot: 'rot', orange: 'orange', gelb: 'gelb', gruen: 'grün' };
+  function flaggen(d, qid) {
+    const jetzt0 = K.probeFlaggeVon(d, qid);
+    return el('div', { class: 'flaggen' }, ...K.FLAGGEN.map(farbe => el('button', {
+      class: 'flagge f-' + farbe + (jetzt0 === farbe ? ' an' : '') + (frisch === `flagge:${qid}:${farbe}` ? ' frisch' : ''),
+      'aria-pressed': jetzt0 === farbe ? 'true' : 'false', 'aria-label': `Flagge ${FLAGGEN_NAMEN[farbe]}`,
+      onclick: () => {
+        K.probeFlagge(fach().fortschritt, runde.probe.id, qid, jetzt0 === farbe ? null : farbe, jetzt());
+        frisch = `flagge:${qid}:${farbe}`;
+        abgleichPlanen();
+        zeige('frage', {}, true, true);
+      },
+    }, flaggenBild())));
+  }
+  // Fähnchen als SVG, Farbe über currentColor aus dem Stil
+  function flaggenBild() {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    const p = document.createElementNS(NS, 'path');
+    p.setAttribute('fill', 'currentColor');
+    p.setAttribute('d', 'M5 3h2v18H5zM8 4h11l-3 4.5 3 4.5H8z');
+    svg.append(p);
+    return svg;
   }
 
   // Stern oben rechts an jeder Frage, jederzeit an und aus. Tippen schaltet vom angezeigten Zustand um, auch wenn
@@ -1141,16 +1341,29 @@
     lokalSpeichern(aktivFach); abgleichPlanen(); zeige('frage', {}, true, true);
   }
 
+  // Antippen einer Option. Mehrere richtig: an- und abwählen, gebucht wird mit „Prüfen“. In der offenen
+  // Probeklausur landet die Wahl nur im Durchgang (ohne Lösung, mit eigener Zeit für den Abgleich), sonst wird gebucht
   function tippen(q, o, mehrere) {
     const id = q.id;
+    const gleich = x => K.normal(x) === K.normal(o.t);
+    if (runde.probe) {
+      const alt = K.probeWahl(durchgang(), id);
+      const an = alt.some(gleich);
+      if (an && !mehrere) return;
+      const wahl = !mehrere ? [o.t] : an ? alt.filter(x => !gleich(x)) : [...alt, o.t];
+      K.probeAntwort(fach().fortschritt, runde.probe.id, id, wahl, jetzt());
+      if (!an) frisch = `wahl:${id}:${K.normal(o.t)}`;
+      abgleichPlanen();
+      zeige('frage', {}, true, true);
+      return;
+    }
     const auswahl = runde.auswahl[id] || (runde.auswahl[id] = []);
     if (mehrere) {
-      const i = auswahl.findIndex(x => K.normal(x) === K.normal(o.t));
+      const i = auswahl.findIndex(gleich);
       if (i >= 0) auswahl.splice(i, 1); else { auswahl.push(o.t); frisch = `wahl:${id}:${K.normal(o.t)}`; }
       zeige('frage', {}, true, true);
       return;
     }
-    if (runde.probe) { runde.auswahl[id] = [o.t]; zeige('frage', {}, true, true); return; }
     antworten(q, [o.t]);
   }
 
@@ -1158,18 +1371,25 @@
   function antworten(q, wahl, merkmale = {}) {
     if (!wahl.length && !(q.typ === 'offen' || !q.optionen.length)) return;
     const fa = fach();
-    const v = K.versuchBuchen(fa.fortschritt, q.id, { wahl, ...merkmale }, jetzt(), geraet, runde.probe ? 'probe' : 'app');
+    const v = K.versuchBuchen(fa.fortschritt, q.id, { wahl, ...merkmale }, jetzt(), geraet, 'app');
     runde.versuch[q.id] = v.id;
     lokalSpeichern(fa.daten.fach);
     abgleichPlanen();
-    if (!runde.probe) summen(K.ergebnis(q, v) === 'falsch');
+    summen(K.ergebnis(q, v) === 'falsch');
     frisch = 'antwort:' + q.id;
     zeige('frage', {}, true, true);
   }
 
-  function offeneFrage(q, v, id) {
+  // Frage ohne Optionen: selbst beantworten, Lösung aufdecken, dann Gewusst oder Falsch. In der Probeklausur gibt es
+  // nichts zu kreuzen: offen nur Frage und Fähnchen, nach der Abgabe die Lösung
+  function offeneFrage(q, v, id, t) {
+    const probe = !!runde.probe;
     const teile = [el('p', { class: 'unter', text: 'Ohne Optionen überliefert: erst selbst beantworten.' })];
-    if (!runde.aufgedeckt[id] && !v) {
+    if (probe && probeOffen()) {
+      teile.push(flaggen(durchgang(), id), weiterLeiste(true));
+      return teile;
+    }
+    if (!probe && !runde.aufgedeckt[id] && !v) {
       teile.push(knopf('Lösung zeigen', () => { runde.aufgedeckt[id] = true; frisch = 'loesung:' + id; zeige('frage', {}, true, true); }, 'haupt'));
       teile.push(weiterLeiste(false));
       return teile;
@@ -1177,7 +1397,9 @@
     teile.push(el('div', { class: 'karte' + (frisch === 'loesung:' + id ? ' frisch' : '') }, el('p', {}, el('strong', { text: 'Lösung: ' }), mdZeile(q.loesung ? q.loesung.t : '')),
       q.loesung && q.loesung.w ? el('p', { class: 'unter' }, mdZeile(q.loesung.w)) : null));
     // Unsicher gibt es nicht mehr als Antwort: Dafür steht der Stern oben rechts
-    if (!v) {
+    if (probe) {
+      teile.push(kernKnopf(t));
+    } else if (!v) {
       teile.push(el('div', { class: 'leiste' },
         knopf('Gewusst', () => antworten(q, [], {}), 'gut-knopf'),
         knopf('Falsch', () => antworten(q, [], { falsch: true }), 'schlecht-knopf')));
@@ -1186,8 +1408,9 @@
       const neu = frisch === 'antwort:' + id;
       teile.push(el('p', { class: 'urteil ' + (falsch ? 'schlecht' : 'gut') + (neu ? ' frisch' : ''), text: falsch ? 'Falsch' : 'Gewusst' }));
       teile.push(...zusatz(q, neu));
+      teile.push(kernKnopf(t));
     }
-    teile.push(weiterLeiste(!!v));
+    teile.push(weiterLeiste(probe || !!v));
     return teile;
   }
 
@@ -1266,12 +1489,14 @@
     kurzHinweis('Frage zurückgesetzt');
   }
 
+  // Leiste unter der Frage: ‹ Zurück, Antwort zurücknehmen (nicht in der Probeklausur, dort gilt der Durchgang, wie er
+  // abgegeben wurde), Weiter. An der letzten Frage der offenen Probeklausur „Abgeben“, sonst „Fertig“
   function weiterLeiste(weiterFrei) {
     const id = runde.liste[runde.pos];
     const vid = runde.versuch[id];
     const leiste = el('div', { class: 'leiste unten' });
     leiste.append(knopf('‹ Zurück', frageZurueck, 'leise' + (runde.pos > 0 ? '' : ' aus')));
-    if (vid && (!runde.probe || runde.probe.abgegeben) && runde.art !== 'probe') {
+    if (vid && !runde.probe) {
       leiste.append(knopf('Antwort zurücknehmen', () => {
         K.versuchZuruecknehmen(fach().fortschritt, id, vid, jetzt());
         delete runde.versuch[id]; runde.auswahl[id] = []; delete runde.aufgedeckt[id];
@@ -1279,14 +1504,24 @@
       }, 'leise'));
     }
     const letzte = runde.pos >= runde.liste.length - 1;
-    const abgeben = runde.probe && !runde.probe.abgegeben && letzte;
+    const abgeben = letzte && probeOffen();
     const text = abgeben ? 'Abgeben' : (letzte ? 'Fertig' : 'Weiter ›');
     leiste.append(knopf(text, () => {
       if (abgeben) { probeAbgeben(); return; }
-      if (letzte) { zeige('runde-ende', {}, true); return; }
+      if (letzte) { rundeFertig(); return; }
       frageVor();
     }, weiterFrei ? 'haupt' : ''));
     return leiste;
+  }
+  // „Fertig“ an der letzten Frage. Ansichten (Lösungen eines Durchgangs, falsche Fragen vom Ende einer Runde) führen
+  // zurück dorthin, eine Themenrunde zu ihrem Ende mit Kreis; liegt dieses Ende schon darunter (☆ von dort aus
+  // gestartet), dorthin zurück statt ein zweites Mal. Alle übrigen Runden enden wie bisher
+  function rundeFertig() {
+    if (runde.probe || runde.zumEnde) { zurueck(); return; }
+    const unten = stapel[stapel.length - 2];
+    if (runde.rang && unten && unten.name === 'runde-ende' && unten.param.rang === runde.rang) { zurueck(); return; }
+    frisch = runde.rang ? 'ende' : null;
+    zeige('runde-ende', runde.rang ? { rang: runde.rang } : {}, true);
   }
   // Eine Frage weiter oder zurück; der neue Bildschirm gleitet aus der Richtung herein
   function frageVor() {
@@ -1320,7 +1555,8 @@
   let wischUhr = null;
   let schlucken = 0;
   let schluckUhr = null;
-  const aufFrage = () => { const s = stapel[stapel.length - 1]; return !!(runde && s && s.name === 'frage'); };
+  // Gesten nur auf einer sichtbaren Frage, nicht auf der verdeckten einer angehaltenen Probeklausur
+  const aufFrage = () => { const s = stapel[stapel.length - 1]; return !!(runde && s && s.name === 'frage' && !(probeOffen() && !runde.probe.lauf)); };
   const bedienbar = z => !!(z && z.closest && z.closest('button:not(:disabled), a, summary, input, select, textarea, label'));
   // Gummiband wie bei iOS: je weiter gezogen, desto zäher, nie mehr als eine Bildschirmbreite
   const gummi = (dx, breite) => Math.sign(dx) * (1 - 1 / (Math.abs(dx) * 0.55 / breite + 1)) * breite;
@@ -1474,18 +1710,23 @@
     setTimeout(() => s.remove(), 700);
   }
 
-  // Runde verlassen: Thema und Sammlungen direkt zurück zur vorigen Seite (beim Thema also zum Thema),
-  // wie mit der Zurück-Geste. Eine laufende Probeklausur wird nach Rückfrage ohne Wertung abgebrochen,
-  // zurück zur Auswahl; eine abgegebene zeigt wieder ihr Ergebnis.
-  function rundeVerlassen() {
-    if (runde && runde.probe && !runde.probe.abgegeben) {
-      if (!bestaetigen('Probeklausur abbrechen? Die Antworten werden nicht gewertet. Zum Bestätigen noch einmal tippen.')) return;
-      runde = null;
-      probeSichern();
-      zurueckAuf(stapel.length - 1);
-      return;
-    }
-    if (runde && runde.probe) { zeige('runde-ende', {}, true); return; }
+  // Offene Probeklausur verlassen (‹ oder Zurück-Geste): angehalten sichern, der Stand geht nach Drive. Sie erscheint danach nicht von selbst
+  // wieder, sondern wartet als „pausiert“ auf der Seite Probeklausur
+  function probeVerlassen() {
+    probeSichern(true);
+    abgleichPlanen();
+    runde = null;
+    probeMerken();
+  }
+  // Abbrechen auf der Pausenkarte, nach Rückfrage: ohne Wertung, ohne Eintrag im Verzeichnis, zurück zur Seite davor
+  function probeAbbrechen() {
+    if (!bestaetigen('Probeklausur abbrechen? Die Antworten werden nicht gewertet. Zum Bestätigen noch einmal tippen.')) return;
+    probeSichern(true);
+    K.probeAendern(fach().fortschritt, runde.probe.id, { abgebrochen: jetzt() }, jetzt());
+    lokalSpeichern(aktivFach);
+    abgleichPlanen();
+    runde = null;
+    probeMerken();
     zurueck();
   }
   // Rückfrage ohne Browserdialog: zweimal tippen innerhalb von drei Sekunden
@@ -1497,7 +1738,11 @@
     return false;
   }
 
-  function bildRundeEnde() {
+  // Ende einer Runde. Mit probe: ein Durchgang der Probeklausur, mit rang: das Thema, sonst (Marathon, Sammlungen der
+  // Startseite) Zahlen dieser Runde
+  function bildRundeEnde(param = {}) {
+    if (param.probe) return bildProbeEnde(param.probe);
+    if (param.rang) return bildThemaEnde(param.rang);
     if (!runde) return bildStart();
     const fa = fach();
     // Richtig und falsch aus den Versuchen dieser Runde, dazu die Fragen der Runde, die jetzt einen Stern haben
@@ -1509,13 +1754,8 @@
     }
     const n = zahl.richtig + zahl.falsch;
     const sterne = runde.liste.filter(id => K.sternAn(fa.fortschritt, id)).length;
-    const teile = [kopfOhneZurueck(runde.probe ? runde.probe.name : 'Runde beendet')];
-    if (runde.probe) {
-      const soll = Math.ceil(runde.liste.length * 0.6);
-      teile.push(el('p', { class: 'urteil ' + (zahl.richtig >= soll ? 'gut' : 'schlecht'), text: `${zahl.richtig} von ${runde.liste.length} richtig, bestanden ab ${soll}` }));
-    }
+    const teile = [kopfOhneZurueck('Runde beendet')];
     teile.push(el('p', { text: `${n} beantwortet · ${zahl.richtig} richtig · ${zahl.falsch} falsch` + (sterne ? ` · ${sterne} mit Stern` : '') }));
-    if (runde.probe) teile.push(knopf('Lösungen ansehen', () => { runde.pos = 0; zeige('frage', {}, true); }));
     // Marathon: Stand über das ganze Fach. Übersprungene bleiben offen und lassen sich gleich nachholen.
     // Fragen ohne lesbare Herkunft standen am Ende, ihre Zahl steht hier
     let nochOffen = false;
@@ -1527,16 +1767,7 @@
       if (runde.marathon.ohneHerkunft) teile.push(el('p', { class: 'unter klein', text: `${runde.marathon.ohneHerkunft} Fragen ohne lesbare Herkunft standen am Ende` }));
       if (!durch) teile.push(knopf('Offene kreuzen', () => { runde = null; zurueckAuf(1, marathonStarten); }, 'haupt'));
     }
-    const rang = runde.rang;
-    // Zurück über den Browserverlauf, damit die Zurück-Geste danach nicht ins Leere läuft
-    if (rang) {
-      teile.push(knopf('Zum Thema', () => {
-        runde = null;
-        const i = stapel.findIndex(s => s.name === 'thema' && s.param.rang === rang);
-        if (i >= 0) zurueckAuf(i + 1); else zurueckAuf(1, () => zeige('thema', { rang }));
-      }, 'haupt'));
-    }
-    teile.push(knopf('Zur Startseite', () => { runde = null; zurueckAuf(1); }, rang || nochOffen ? '' : 'haupt'));
+    teile.push(knopf('Zur Startseite', () => { runde = null; zurueckAuf(1); }, nochOffen ? '' : 'haupt'));
     teile.push(statusZeile());
     return teile;
   }
@@ -1544,49 +1775,154 @@
     return el('h2', { text: titel });
   }
 
-  // ---------- Probeklausur ----------
-  function bildProbeWahl() {
-    const d = fach().daten;
-    const teile = [kopf('Probeklausur')];
-    teile.push(el('p', { class: 'unter', text: 'Wie die echte Klausur: Antworten ohne Lösung, Zeit läuft, ausgewertet wird am Ende. Nach dem ersten Durchgang Probeklausur 1, in der letzten Woche Probeklausur 2.' }));
-    for (const p of d.probeklausuren || []) {
-      teile.push(knopf(`${p.name} · ${p.fragen.length} Fragen · ${p.minuten} Minuten`, () => {
-        rundeStarten('probe', p.fragen, 0, null, { name: p.name, ende: Date.now() + p.minuten * 60000, abgegeben: false });
-      }));
+  // Ende einer Themenrunde: Kreis über alle Fragen des Themas nach ihrer letzten Antwort, ☆ N startet die markierten,
+  // darunter je falsche Frage eine Zeile; antippen öffnet sie mit Lösung
+  function bildThemaEnde(rang) {
+    const fa = fach();
+    const t = fa.ix.themen.get(rang);
+    if (!t) return bildStart();
+    const f = fa.fortschritt;
+    const st = K.themaStand(t, f);
+    const offen = st.gesamt - st.beantwortet;
+    const teile = [kopf(`${t.rang} · ${t.titel}`)];
+    teile.push(kreis(st.richtig, st.falsch, st.gesamt, frisch === 'ende'));
+    teile.push(el('p', { class: 'kreis-zeile', text: [`${st.richtig} richtig`, `${st.falsch} falsch`, offen ? `${offen} offen` : null].filter(Boolean).join(' · ') }));
+    const markiert = sammlungImThema(fa, t, 'markiert');
+    if (markiert.length) teile.push(knopf(`☆ ${markiert.length}`, () => themaRunde(t, 'markiert'), 'stern-start'));
+    // Falsch = letzte Antwort falsch; [x].slice(-1)[0] ist das letzte Element oder undefined
+    const falsch = t.fragen.filter(q => { const l = K.ergebnisse(q, f.versuche[q.id]).slice(-1)[0]; return K.zaehlt(q) && l && l.e === 'falsch'; });
+    if (falsch.length) {
+      const ids = falsch.map(q => q.id);
+      teile.push(el('h3', { class: 'falsch-titel', text: 'Falsch' }));
+      teile.push(el('div', { class: 'falsch-liste' }, ...falsch.map((q, i) => falschZeile(q, q.nr, false, () => ansehen(ids, i)))));
     }
-    if (!(d.probeklausuren || []).length) teile.push(el('p', { text: 'Für dieses Fach gibt es keine Probeklausur.' }));
+    teile.push(knopf('Zum Thema', () => {
+      runde = null;
+      const i = stapel.findIndex(s => s.name === 'thema' && s.param.rang === rang);
+      if (i >= 0) zurueckAuf(i + 1); else zurueckAuf(1, () => zeige('thema', { rang }));
+    }, 'haupt'));
+    teile.push(knopf('Zur Startseite', () => { runde = null; zurueckAuf(1); }));
+    teile.push(statusZeile());
     return teile;
   }
-  function probeUhr() {
-    const u = el('div', { class: 'uhr' });
-    const stellen = () => {
-      if (!runde || !runde.probe) return;
-      if (runde.probe.abgegeben) { u.textContent = 'Lösungen'; return; }
-      const rest = Math.max(0, runde.probe.ende - Date.now());
-      u.textContent = `${Math.floor(rest / 60000)}:${String(Math.floor(rest / 1000) % 60).padStart(2, '0')} übrig`;
-      // Zeit um: abgeben wie in der echten Klausur
-      if (rest === 0) setTimeout(probeAbgeben, 0);
-    };
-    stellen();
-    clearInterval(probeUhr.takt);
-    probeUhr.takt = setInterval(() => { if (!document.body.contains(u)) { clearInterval(probeUhr.takt); return; } stellen(); }, 1000);
-    return u;
-  }
-  // Abgeben: jede angehakte Antwort wird ein Versuch (Quelle probe), dann die Auswertung.
-  function probeAbgeben() {
-    if (!runde || !runde.probe || runde.probe.abgegeben) return;
+
+  // Ende eines Durchgangs der Probeklausur: Kreis über alle Fragen, bestanden ab 60 %, ☆ N startet die markierten,
+  // darunter falsche und unbeantwortete; antippen öffnet die Lösungen an dieser Stelle
+  function bildProbeEnde(id) {
     const fa = fach();
-    for (const id of runde.liste) {
-      const e = fa.ix.fragen.get(id);
-      const wahl = runde.auswahl[id] || [];
-      if (e && wahl.length && !runde.versuch[id]) {
-        runde.versuch[id] = K.versuchBuchen(fa.fortschritt, id, { wahl }, jetzt(), geraet, 'probe').id;
-      }
+    const d = durchgangVon(id);
+    if (!d || !d.abgegeben) return bildStart();
+    const r = K.probeErgebnis(fa.ix, d);
+    const soll = Math.ceil(r.gesamt * 0.6);
+    const teile = [kopf(d.name)];
+    teile.push(el('p', { class: 'unter', text: zeitpunkt(d.abgegeben) + (d.rekonstruiert ? ' · aus den gespeicherten Antworten' : '') }));
+    teile.push(kreis(r.richtig, r.falsch, r.gesamt, frisch === 'ende'));
+    teile.push(el('p', { class: 'urteil ' + (r.richtig >= soll ? 'gut' : 'schlecht'), text: `${r.richtig >= soll ? 'Bestanden' : 'Nicht bestanden'} · ab ${soll} richtig` }));
+    teile.push(el('p', { class: 'kreis-zeile', text: `${r.richtig} richtig · ${r.falsch} falsch` + (r.offen ? ` · ${r.offen} ohne Antwort` : '') }));
+    const sterne = d.fragen.filter(qid => fa.ix.fragen.has(qid) && K.sternAn(fa.fortschritt, qid));
+    if (sterne.length) teile.push(knopf(`☆ ${sterne.length}`, () => { rundeStarten('sammlung', sterne); runde.zumEnde = true; }, 'stern-start'));
+    const daneben = d.fragen.map((qid, i) => ({ qid, i })).filter(x => fa.ix.fragen.has(x.qid) && r.je[x.qid] !== 'richtig');
+    if (daneben.length) {
+      teile.push(el('h3', { class: 'falsch-titel', text: r.offen ? 'Falsch und ohne Antwort' : 'Falsch' }));
+      teile.push(el('div', { class: 'falsch-liste' }, ...daneben.map(x => falschZeile(fa.ix.fragen.get(x.qid).frage, x.i + 1, !r.je[x.qid], () => probeOeffnen(d, x.i)))));
     }
-    runde.probe.abgegeben = true;
-    lokalSpeichern(fa.daten.fach);
+    teile.push(knopf('Alle Fragen ansehen', () => probeOeffnen(d, 0), daneben.length ? 'leise' : 'haupt'));
+    teile.push(statusZeile());
+    return teile;
+  }
+  const zeitpunkt = iso => `${datum(K.tagVon(iso))} ${uhrzeit(iso)}`;
+
+  // Kreis: grüner Bogen richtig, roter falsch, grauer Rest offen, in der Mitte richtig von gesamt. Die Bögen sind
+  // Kreislinien mit Strichmuster (stroke-dasharray = Länge des Bogens, dann Lücke); neu = sie laufen einmal auf
+  function kreis(richtig, falsch, gesamt, neu) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const R = 52;
+    const U = 2 * Math.PI * R;
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 120 120');
+    svg.setAttribute('aria-hidden', 'true');
+    const bogen = (klasse, anteil, ab) => {
+      const c = document.createElementNS(NS, 'circle');
+      for (const [k, w] of [['cx', 60], ['cy', 60], ['r', R], ['class', klasse], ['transform', 'rotate(-90 60 60)'],
+        ['stroke-dasharray', `${U * anteil} ${U}`], ['stroke-dashoffset', -U * ab]]) c.setAttribute(k, w);
+      return c;
+    };
+    const g = gesamt || 1;
+    svg.append(bogen('kreis-rest', 1, 0));
+    if (richtig) svg.append(bogen('kreis-gut', richtig / g, 0));
+    if (falsch) svg.append(bogen('kreis-falsch', falsch / g, richtig / g));
+    return el('div', { class: 'kreis' + (neu ? ' frisch' : ''), role: 'img', 'aria-label': `${richtig} von ${gesamt} richtig, ${falsch} falsch` },
+      svg, el('div', { class: 'kreis-mitte' }, el('strong', { text: `${richtig}/${gesamt}` }), el('span', { text: 'richtig' })));
+  }
+
+  // Zeile je falscher Frage: Nummer, richtige Antwort, Grund in Stichworten (aus dem Lernskript). Zeichen wie an den
+  // Optionen: ✓ trifft zu, ✗ trifft nicht zu (bei negativ gestellten Fragen ist die richtige Antwort die falsche
+  // Aussage). leer = ohne Antwort, Nummer grau
+  function falschZeile(q, nr, leer, oeffnen) {
+    const richtige = (q.optionen || []).filter(o => o.richtig);
+    const neg = q.typ === 'negativ';
+    const antwort = richtige.length
+      ? richtige.map(o => el('span', { class: 'fz-antwort' }, el('span', { class: 'zeichen ' + (neg ? 'nicht' : 'zu'), text: neg ? '✗ ' : '✓ ' }), mdZeile(o.t)))
+      : [el('span', { class: 'fz-antwort' }, mdZeile(q.loesung ? q.loesung.t : 'Lösung nicht überliefert'))];
+    const grund = richtige.length ? richtige.map(o => o.w).filter(Boolean).join(' · ') : (q.loesung && q.loesung.w) || '';
+    return el('button', { class: 'falsch-zeile', onclick: oeffnen, 'aria-label': `Frage ${nr} öffnen` },
+      el('span', { class: 'fz-nr' + (leer ? ' leer' : ''), text: String(nr) }),
+      el('span', { class: 'fz-text' }, ...antwort, grund ? el('span', { class: 'fz-grund' }, mdZeile(grund)) : null),
+      el('span', { class: 'fz-pfeil', text: '›' }));
+  }
+  // Falsche Fragen vom Ende einer Themenrunde ansehen, mit der letzten Antwort und Lösung; „Fertig“ führt zurück
+  function ansehen(ids, pos) {
+    const f = fach().fortschritt;
+    runde = neueRunde('ansicht', ids, pos);
+    runde.mischen = false;
+    runde.zumEnde = true;
+    for (const id of ids) { const v = K.letzterVersuch(f, id); if (v) runde.versuch[id] = v.id; }
+    zeige('frage');
+  }
+
+  // ---------- Probeklausur ----------
+  // Seite Probeklausur: pausierte Durchgänge zum Fortsetzen, neue starten (nicht, solange einer derselben
+  // Probeklausur pausiert), darunter das Verzeichnis abgegebener Durchgänge mit Datum und Punkten
+  function bildProbeWahl() {
+    const fa = fach();
+    const d = fa.daten;
+    const teile = [kopf('Probeklausur')];
+    teile.push(el('p', { class: 'unter', text: 'Wie die echte Klausur: Antworten ohne Lösung, Zeit läuft, ausgewertet wird am Ende. Uhr antippen hält an. Nach dem ersten Durchgang Probeklausur 1, in der letzten Woche Probeklausur 2.' }));
+    const offen = K.probenOffen(fa.fortschritt);
+    for (const x of offen) {
+      teile.push(knopf(`${x.name} fortsetzen · ${uhrText(x.rest)} übrig`, () => probeOeffnen(x), 'haupt'));
+    }
+    for (const p of d.probeklausuren || []) {
+      if (offen.some(x => x.name === p.name)) continue;
+      teile.push(knopf(`${p.name} · ${p.fragen.length} Fragen · ${p.minuten} Minuten`, () => probeBeginnen(p)));
+    }
+    if (!(d.probeklausuren || []).length) teile.push(el('p', { text: 'Für dieses Fach gibt es keine Probeklausur.' }));
+    const vz = K.probeVerzeichnis(d, fa.fortschritt);
+    if (vz.length) {
+      teile.push(el('h3', { text: 'Durchgänge' }));
+      teile.push(el('div', { class: 'durchgaenge' }, ...vz.map(x => {
+        const r = K.probeErgebnis(fa.ix, x);
+        const gut = r.richtig >= Math.ceil(r.gesamt * 0.6);
+        return el('button', { class: 'durchgang', onclick: () => zeige('runde-ende', { probe: x.id }) },
+          el('span', { class: 'dg-zeit', text: zeitpunkt(x.abgegeben) }), el('span', { class: 'dg-name', text: x.name }),
+          el('span', { class: 'dg-punkte ' + (gut ? 'gut-text' : 'rot'), text: `${r.richtig}/${r.gesamt}` }));
+      })));
+    }
+    teile.push(statusZeile());
+    return teile;
+  }
+  // Abgeben (letzte Frage oder Zeit um): Antworten werden Versuche mit Quelle probe, dann das Ende mit Kreis
+  function probeAbgeben() {
+    if (!probeOffen()) return;
+    probeSichern(true);
+    const fa = fach();
+    const id = runde.probe.id;
+    K.probeAbgeben(fa.fortschritt, id, fa.ix, jetzt(), geraet);
+    lokalSpeichern(aktivFach);
     abgleichPlanen();
-    zeige('runde-ende', {}, true);
+    runde.probe.liste = false;
+    frisch = 'ende';
+    zeige('runde-ende', { probe: id }, true);
   }
 
   // ---------- Einstellungen ----------
@@ -1623,14 +1959,14 @@
 
   const BILDER = {
     start: bildStart, themen: bildThemen, thema: bildThema, frage: bildFrage, 'runde-ende': bildRundeEnde,
-    'probe-wahl': bildProbeWahl, einstellungen: bildEinstellungen, faecher: bildFaecher, ranking: bildRanking, hunt: bildHunt,
+    'probe-wahl': bildProbeWahl, kern: bildKern, einstellungen: bildEinstellungen, faecher: bildFaecher, ranking: bildRanking, hunt: bildHunt,
   };
 
   // ---------- Start ----------
   laden().then(() => {
     stapel.push({ name: 'start', param: {} });
     history.replaceState({ n: 1 }, '');
-    // Eine unterbrochene Probeklausur geht dort weiter, wo sie war; die Uhr läuft dabei weiter
+    // Eine unterbrochene Probeklausur erscheint angehalten an der Stelle, wo sie war
     if (probeWiederherstellen()) zeige('frage');
     else zeichnen();
     // Google im Hintergrund laden; ist der Schlüssel dieses Tabs noch gültig, sofort abgleichen

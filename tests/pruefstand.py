@@ -17,6 +17,7 @@ Aufruf: python tests/pruefstand.py [--alt v1.23] [--sichtbar] [--nur mibi innere
 """
 import argparse
 import base64
+import contextlib
 import io
 import json
 import re
@@ -45,6 +46,8 @@ ADRESSE = f'http://localhost:{PORT}/'
 ZUSTAND = {'web': REPO / 'web', 'sperre': False}
 FEHLER = []
 WARNUNGEN = []
+# Zuletzt geöffnete Geräte, für ein Bild beim Absturz
+GERAETE = []
 
 
 def pruefe(bedingung, text):
@@ -137,6 +140,18 @@ def alte_fassung(tag):
     return ziel / 'web'
 
 
+def fern_proben(fach):
+    """Durchgänge der Probeklausur im „Drive“."""
+    return json.loads((FERN / f'fortschritt-{fach}.json').read_text('utf-8') or '{}').get('proben', {})
+
+
+def warten_bis(bedingung, sekunden=30):
+    ende = time.time() + sekunden
+    while time.time() < ende and not bedingung():
+        time.sleep(0.5)
+    return bedingung()
+
+
 def fern_versuche(fach):
     """Versuch-IDs im „Drive“, mit ! für zurückgenommene."""
     f = json.loads((FERN / f'fortschritt-{fach}.json').read_text('utf-8') or '{}')
@@ -160,20 +175,43 @@ STAND_JS = """async fach => {
   if (Kern.marathon) {
     const m = Kern.marathon(d, f);
     Object.assign(aus, { erledigt: m.erledigt, gesamt: m.gesamt, runde: m.runde, ohneHerkunft: m.ohneHerkunft, offenZahl: m.offen.length,
-      offen: m.offen.slice(0, 3).map(x => ({ id: x.frage.id, rang: x.thema.rang, nr: x.frage.nr, typ: x.frage.typ, optionen: x.frage.optionen.map(o => !!o.richtig) })) });
+      // Optionen in der Reihenfolge, in der die App sie zeigt: ab Runde 2 gemischt wie in optionenFuer
+      offen: m.offen.slice(0, 3).map(x => ({ id: x.frage.id, rang: x.thema.rang, nr: x.frage.nr, typ: x.frage.typ,
+        optionen: (m.runde > 1 ? Kern.mischen(x.frage.optionen, `${x.frage.id}:${Kern.gueltige(f.versuche[x.frage.id]).length}`) : x.frage.optionen).map(o => !!o.richtig) })) });
   }
   if (Kern.ringe) {
     aus.ringe = Kern.ringe(d, f);
     aus.heute = Kern.heuteFalsch(d, f, Kern.lerntag(new Date().toISOString())).map(x => x.frage.id);
     aus.sterne = Object.keys(f.sterne).filter(id => Kern.sternAn(f, id));
   }
+  if (Kern.probeVerzeichnis) {
+    const ix = Kern.erschliessen(d);
+    aus.proben = f.proben;
+    aus.offeneProben = Kern.probenOffen(f).map(x => x.id);
+    aus.verzeichnis = Kern.probeVerzeichnis(d, f).map(x => ({ id: x.id, name: x.name, abgegeben: x.abgegeben, rekonstruiert: !!x.rekonstruiert, ...Kern.probeErgebnis(ix, x) }));
+  }
   return aus;
+}"""
+
+# Stand eines Themas nach der letzten Antwort je Frage, dazu die Fragen, deren letzte Antwort falsch war
+THEMA_JS = """async ([fach, rang]) => {
+  const db = await new Promise((ok, err) => { const r = indexedDB.open('altfragen', 1); r.onsuccess = () => ok(r.result); r.onerror = () => err(r.error); });
+  const hol = k => new Promise((ok, err) => { const r = db.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => ok(r.result); r.onerror = () => err(r.error); });
+  const fr = await hol('fragen:' + fach);
+  const f = Kern.vervollstaendigen((await hol('fortschritt:' + fach)) || Kern.leererFortschritt(fach), fach);
+  db.close();
+  const t = Kern.erschliessen(fr.daten).themen.get(rang);
+  const st = Kern.themaStand(t, f);
+  const falsch = t.fragen.filter(q => { const l = Kern.ergebnisse(q, f.versuche[q.id]).slice(-1)[0]; return Kern.zaehlt(q) && l && l.e === 'falsch'; }).map(q => q.id);
+  return { richtig: st.richtig, falsch: st.falsch, gesamt: st.gesamt, beantwortet: st.beantwortet, falschIds: falsch,
+    markiert: Kern.markiertSammlung(fr.daten, f).filter(x => x.thema.rang === rang).length };
 }"""
 
 
 class Geraet:
     def __init__(self, p, name, profil, art, sichtbar):
         self.name = name
+        GERAETE.append(self)
         if art == 'handy':
             g = dict(p.devices['Pixel 7'])
             g.pop('default_browser_type', None)
@@ -201,6 +239,10 @@ class Geraet:
 
     def stand(self, fach):
         return self.page.evaluate(STAND_JS, fach)
+
+    def warte(self, sekunden=0.4):
+        # Bildschirmwechsel und Speichern laufen asynchron
+        self.page.wait_for_timeout(sekunden * 1000)
 
     def start(self):
         self.page.wait_for_selector('.startkopf')
@@ -305,6 +347,9 @@ def marathon_fach(g, fach, name):
     if p.locator('.wahl .option').count():
         pruefe(p.locator('.wahl.frisch').count() == 1, f'{g.name} {wo}: Auflösung ohne Bewegung')
     pruefe(p.locator('.urteil.frisch').count() == 1, f'{g.name} {wo}: Urteil ohne Bewegung')
+    # Hat die Frage schon einen Stern (echter Lernstand), erst ausschalten
+    if p.locator('.stern.an').count():
+        p.click('.stern')
     p.click('.stern')
     pruefe(p.locator('.stern.an').count() == 1, f'{g.name} {wo}: Stern nicht gesetzt')
     pruefe(p.locator('.stern.frisch').count() == 1 and p.locator('.wahl.frisch, .urteil.frisch').count() == 0,
@@ -319,9 +364,10 @@ def marathon_fach(g, fach, name):
     g.start()
     pruefe('zurueck' in richtung(), f'{g.name} {wo}: ‹ ohne Übergang zurück')
     # Die Ringe laufen vom Stand vor der Runde zum neuen
+    # (nur wenn sie sich ändern: In einem durchgekreuzten Fach können zwei Antworten die Ringe gleich lassen)
     lauf = p.evaluate("[...document.querySelectorAll('.ringe .bogen')].some(b => b.getAnimations().length > 0)")
-    pruefe(lauf, f'{g.name} {wo}: Ringe ohne Bewegung nach der Runde')
     s1 = zahlen_pruefen(g, fach, wo + ' danach')
+    pruefe(lauf or s1['ringe'] == s0['ringe'], f'{g.name} {wo}: Ringe ohne Bewegung nach der Runde')
     pruefe(s1['erledigt'] == s0['erledigt'] + 2, f'{g.name} {wo}: gekreuzt {s0["erledigt"]} → {s1["erledigt"]}')
     pruefe(s0['offen'][1]['id'] in s1['falsch'], f'{g.name} {wo}: falsche Antwort fehlt in ✗')
     pruefe(s0['offen'][0]['id'] in s1['markiert'], f'{g.name} {wo}: Stern fehlt in ☆')
@@ -592,6 +638,9 @@ def zuruecksetzen_pruefen(g, fach, name):
     expect(p.locator('#app .verlauf')).to_have_count(0, timeout=3000)
     pruefe(len([v for v in g.stand(fach)['versuche'] if not v.endswith('!')]) == len([v for v in nachher['versuche'] if not v.endswith('!')]),
            f'{g.name}: neue Antwort nach dem Zurücksetzen nicht gelöscht')
+    # Wieder beantworten: Eine ungekreuzte Frage stellte ein durchgekreuztes Fach (echter Lernstand) zurück in Runde 1
+    # mit nur ihr als offener, die übrigen Tests brauchen mehrere offene
+    irgendwie_beantworten(g)
     # Kein Markieren von Text, auch nicht im Fragetext
     pruefe(p.evaluate("getComputedStyle(document.querySelector('#app .stamm')).userSelect") == 'none', f'{g.name}: Fragetext markierbar')
     p.click('.kopf .zurueck')
@@ -630,11 +679,11 @@ def marathon_bis_ende(g, fach, name, beantworten_alle):
         pruefe(f'Marathon: alle {s["gesamt"]} Fragen gekreuzt' in text, f'{g.name}: Abschluss nach allen Fragen fehlt')
         p.click('button:text-is("Zur Startseite")')
         g.start()
-        s2 = zahlen_pruefen(g, fach, 'Runde 2')
-        pruefe(s2['runde'] == 2 and s2['erledigt'] == 0, f'{g.name}: nach allen Fragen Runde {s2["runde"]}, {s2["erledigt"]} gekreuzt')
-        # Runde 2 beginnt wieder mit der jüngsten Klausur
+        s2 = zahlen_pruefen(g, fach, 'nächste Runde')
+        pruefe(s2['runde'] == s['runde'] + 1 and s2['erledigt'] == 0, f'{g.name}: nach allen Fragen Runde {s2["runde"]}, {s2["erledigt"]} gekreuzt')
+        # Die nächste Runde beginnt wieder mit der jüngsten Klausur
         p.click('button.marathon')
-        kopf_pruefen(g, s2['offen'][0], 1, s2['gesamt'], 'Runde 2')
+        kopf_pruefen(g, s2['offen'][0], 1, s2['gesamt'], 'nächste Runde')
         p.click('.kopf .zurueck')
     else:
         pruefe(f'{s["offenZahl"]} offen' in text, f'{g.name}: Abschluss nennt die offenen nicht')
@@ -657,7 +706,8 @@ def rundgang(g):
     p.click('.kopf .zurueck')
     for knopf, warte in (('Ranking', 'table.rang'), ('Probeklausur', 'text=Wie die echte Klausur'), ('Hunt', 'text=Lernwünsche')):
         g.start()
-        p.click(f'button:text-is("{knopf}")')
+        # Der Knopf Probeklausur trägt bei einem pausierten Durchgang „pausiert“ in einer zweiten Zeile
+        p.locator('button', has_text=re.compile('^' + knopf)).first.click()
         p.wait_for_selector(warte)
         g.breite_ok(knopf)
         p.click('.kopf .zurueck')
@@ -688,9 +738,285 @@ def abgleichen(g, faecher, wo):
     g.start()
 
 
+# ---------- Probeklausur, Rundenende, Höhe ----------
+def alte_probe(g):
+    """Ältere Fassung: Probeklausur 2 in MiBi, zwei Antworten, App zu. Raus: Auswahl je Frage aus dem Merker."""
+    p = g.page
+    g.fach('MiBi Teil 1')
+    p.click('button:text-is("Probeklausur")')
+    p.click('button:has-text("Probeklausur 2 ·")')
+    for k in range(2):
+        p.wait_for_selector('.wahl .option')
+        p.locator('.wahl .option').first.click()
+        g.warte()
+        if k == 0:
+            p.click('button:text-is("Weiter ›")')
+    g.warte(1)
+    merker = json.loads(p.evaluate("localStorage.getItem('altfragen_probe')") or 'null')
+    auswahl = (merker or {}).get('runde', {}).get('auswahl', {})
+    pruefe(len([w for w in auswahl.values() if w]) == 2, f'alte Fassung: Probeklausur mit {len(auswahl)} Antworten statt 2')
+    return auswahl
+
+
+def probe_nach_update(g, alt):
+    """Neue Fassung nach dem Update: die laufende Probeklausur ist angehalten da, mit Antworten und Restzeit, und geht
+    nach Drive. ‹ führt zur Startseite."""
+    p = g.page
+    p.wait_for_selector('.pause')
+    pruefe(p.locator('.kopf .marke').inner_text() == 'Probeklausur 2 · 2 von 30', f'Update: Probeklausur an Stelle „{p.locator(".kopf .marke").inner_text()}“')
+    pruefe(p.locator('.wahl').count() == 0, 'Update: Frage der angehaltenen Probeklausur sichtbar')
+    g.warte(1)
+    s = g.stand('mibi')
+    offen = [s['proben'][i] for i in s['offeneProben']]
+    pruefe(len(offen) == 1, f'Update: {len(offen)} offene Durchgänge statt 1')
+    if not offen:
+        return None
+    d = offen[0]
+    pruefe({q: a['wahl'] for q, a in d['antworten'].items()} == alt, 'Update: Antworten der Probeklausur verloren')
+    pruefe(0 < d['rest'] <= 45 * 60000, f'Update: Restzeit {d["rest"]}')
+    pruefe(warten_bis(lambda: d['id'] in fern_proben('mibi')), 'Update: Durchgang nicht auf Drive')
+    p.click('.kopf .zurueck')
+    g.start()
+    pruefe(p.locator('button:has-text("Probeklausur") .knopf-unter').inner_text() == 'pausiert', 'Start: Probeklausur ohne „pausiert“')
+    return d['id']
+
+
+def gemischte_fassungen(p, alt, faecher, did, sichtbar):
+    """Ein Gerät mit der älteren Fassung gleicht ab und schreibt den Lernstand ohne Durchgänge nach Drive; die neue
+    Fassung schreibt sie beim nächsten Abgleich zurück, nichts geht verloren."""
+    ZUSTAND['web'] = alt
+    a = Geraet(p, 'alt', ARBEIT / 'profil-alt', 'laptop', sichtbar)
+    anmelden(a)
+    a.fach('MiBi Teil 1')
+    a.page.click('button.marathon')
+    irgendwie_beantworten(a)
+    a.page.click('.kopf .zurueck')
+    a.start()
+    abgleichen(a, faecher, 'ältere Fassung')
+    geloescht = did not in fern_proben('mibi')
+    a.schliessen()
+    ZUSTAND['web'] = REPO / 'web'
+    g = Geraet(p, 'handy', ARBEIT / 'profil-handy', 'handy', sichtbar)
+    g.page.goto(ADRESSE)
+    g.start()
+    pruefe(warten_bis(lambda: did in fern_proben('mibi'), 40), 'gemischte Fassungen: Durchgang nicht zurück auf Drive')
+    print(f'    ältere Fassung hat den Durchgang auf Drive {"gelöscht" if geloescht else "stehen lassen"}, neue Fassung schreibt ihn zurück')
+    return g
+
+
+def unsichtbar(g):
+    """App schließen wie am Handy: Seite verdeckt (visibilitychange), danach wieder sichtbar."""
+    g.page.evaluate("""() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+      delete document.visibilityState;
+    }""")
+
+
+def probe_pruefen(g, did):
+    """Handy: pausierten Durchgang fortsetzen, Nummern, springen, Fähnchen setzen und wegnehmen, antworten, Zurück-Geste
+    hält an, Uhr hält an, App zu hält an und sichert nach Drive, nach Neuladen angehalten an derselben Stelle."""
+    p = g.page
+    g.fach('MiBi Teil 1')
+    s = g.stand('mibi')
+    p.locator('button', has_text=re.compile('^Probeklausur')).first.click()
+    p.wait_for_selector('text=Wie die echte Klausur')
+    pruefe(p.locator('button:has-text("Probeklausur 2 ·")').count() == 0, 'Probeklausur-Seite: Start neben pausiertem Durchgang')
+    zeilen = p.locator('.durchgang')
+    pruefe(zeilen.count() == len(s['verzeichnis']), f'Verzeichnis: {zeilen.count()} Zeilen statt {len(s["verzeichnis"])}')
+    for k, x in enumerate(s['verzeichnis']):
+        pruefe(zeilen.nth(k).locator('.dg-punkte').inner_text() == f'{x["richtig"]}/{x["gesamt"]}', f'Verzeichnis: Punkte in Zeile {k + 1}')
+    pruefe(any(x['rekonstruiert'] and x['name'] == 'Probeklausur 1' for x in s['verzeichnis']), 'Verzeichnis: frühere Probeklausur 1 fehlt')
+    g.breite_ok('Probeklausur')
+    g.foto('probe-seite')
+    p.click('button:has-text("Probeklausur 2 fortsetzen")')
+    marke = p.locator('.kopf .marke')
+    expect(marke).to_have_text('Probeklausur 2 · 2 von 30', timeout=3000)
+    pruefe(p.locator('.uhr').get_attribute('aria-label') == 'Uhr anhalten', 'Probeklausur: Uhr läuft nach Fortsetzen nicht')
+    # Nummern: 2 beantwortet, antippen springt und klappt ein
+    p.click('.liste-knopf')
+    pruefe(p.locator('.nummer').count() == 30 and p.locator('.nummer.beantwortet').count() == 2, 'Nummern: Zahl oder beantwortete falsch')
+    g.breite_ok('Nummern')
+    g.foto('probe-nummern')
+    p.locator('.nummer').nth(4).click()
+    expect(marke).to_have_text('Probeklausur 2 · 5 von 30', timeout=3000)
+    pruefe(p.locator('.nummern').count() == 0, 'Nummern bleiben nach dem Sprung offen')
+    # Fähnchen: setzen, wechseln, nochmal tippen nimmt weg
+    an = lambda: [f for f in ('rot', 'orange', 'gelb', 'gruen') if p.locator(f'.flagge.f-{f}').get_attribute('aria-pressed') == 'true']
+    p.click('.flagge.f-rot')
+    pruefe(an() == ['rot'], f'Fähnchen rot: {an()}')
+    p.click('.flagge.f-gelb')
+    pruefe(an() == ['gelb'], f'Fähnchen gelb: {an()}')
+    p.click('.flagge.f-gelb')
+    pruefe(an() == [], f'Fähnchen nicht entfernt: {an()}')
+    p.click('.flagge.f-orange')
+    p.locator('.wahl .option').first.click()
+    g.warte()
+    p.click('.liste-knopf')
+    pruefe(p.locator('.nummer').nth(4).locator('.nr-flagge.f-orange').count() == 1, 'Nummern: Flagge fehlt')
+    pruefe(p.locator('.nummer.beantwortet').count() == 3, 'Nummern: Antwort fehlt')
+    g.foto('probe-flagge')
+    p.click('.liste-knopf')
+    # Zurück-Geste: angehalten auf der Probeklausur-Seite, Fortsetzen an derselben Stelle
+    p.go_back()
+    p.wait_for_selector('button:has-text("Probeklausur 2 fortsetzen")')
+    p.click('button:has-text("Probeklausur 2 fortsetzen")')
+    expect(marke).to_have_text('Probeklausur 2 · 5 von 30', timeout=3000)
+    # Uhr antippen: angehalten, Frage verdeckt, keine Gesten; Weiter zeigt sie wieder
+    p.click('.uhr')
+    pruefe(p.locator('.pause').count() == 1 and p.locator('.wahl').count() == 0, 'Uhr: Frage nicht verdeckt')
+    g.foto('probe-pause')
+    p.click('.pause button:text-is("Weiter")')
+    pruefe(p.locator('.wahl').count() == 1, 'Weiter: Frage fehlt')
+    # App zu: angehalten, Stand auf Drive (3 Antworten, Flagge orange an Frage 5)
+    unsichtbar(g)
+    pruefe(p.locator('.pause').count() == 1, 'App zu: Probeklausur läuft weiter')
+    s = g.stand('mibi')
+    q5 = s['proben'][did]['fragen'][4]
+
+    def auf_drive():
+        d = fern_proben('mibi').get(did) or {}
+        return len([a for a in d.get('antworten', {}).values() if a['wahl']]) == 3 and (d.get('flaggen', {}).get(q5) or {}).get('farbe') == 'orange'
+    pruefe(warten_bis(auf_drive), 'App zu: Antworten und Flagge nicht auf Drive')
+    rest = s['proben'][did]['rest']
+    # Neuladen: angehalten an Frage 5, Restzeit unverändert
+    p.reload()
+    p.wait_for_selector('.pause')
+    expect(marke).to_have_text('Probeklausur 2 · 5 von 30', timeout=3000)
+    pruefe(g.stand('mibi')['proben'][did]['rest'] == rest, 'Neuladen: Restzeit verändert')
+    p.click('.kopf .zurueck')
+    g.start()
+
+
+def probe_abgeben_pruefen(g, did):
+    """Laptop: den Durchgang des Handys fortsetzen, zu Ende antworten, abgeben; Ende mit Kreis und Liste, Frage öffnen,
+    Kern › und zurück, Verzeichnis; eine neue Probeklausur abbrechen."""
+    p = g.page
+    g.fach('MiBi Teil 1')
+    pruefe(did in g.stand('mibi')['offeneProben'], 'Laptop: Durchgang des Handys fehlt')
+    p.locator('button', has_text=re.compile('^Probeklausur')).first.click()
+    p.click('button:has-text("Probeklausur 2 fortsetzen")')
+    marke = p.locator('.kopf .marke')
+    expect(marke).to_have_text('Probeklausur 2 · 5 von 30', timeout=3000)
+    pruefe(p.locator('.flagge.f-orange').get_attribute('aria-pressed') == 'true', 'Laptop: Flagge des Handys fehlt')
+    p.click('.liste-knopf')
+    pruefe(p.locator('.nummer.beantwortet').count() == 3, 'Laptop: Antworten des Handys fehlen')
+    p.locator('.nummer').last.click()
+    expect(marke).to_have_text('Probeklausur 2 · 30 von 30', timeout=3000)
+    p.locator('.wahl .option').first.click()
+    p.click('button:text-is("Abgeben")')
+    p.wait_for_selector('.kreis')
+    g.warte(1)
+    s = g.stand('mibi')
+    pruefe(s['proben'][did]['abgegeben'] is not None, 'Abgabe: Durchgang nicht abgegeben')
+    x = next((v for v in s['verzeichnis'] if v['id'] == did), None)
+    pruefe(x is not None, 'Abgabe: Durchgang fehlt im Verzeichnis')
+    if x:
+        pruefe(p.locator('.kreis-mitte strong').inner_text() == f'{x["richtig"]}/30', 'Ende: Kreis zeigt andere Punkte')
+        pruefe(p.locator('.falsch-zeile').count() == x['falsch'] + x['offen'], 'Ende: Liste falscher Fragen unvollständig')
+    g.breite_ok('Ende Probeklausur')
+    g.foto('probe-ende')
+    # Erste falsche Frage öffnen, Kern › und zurück
+    nr = p.locator('.falsch-zeile .fz-nr').first.inner_text()
+    p.locator('.falsch-zeile').first.click()
+    expect(marke).to_have_text(f'Probeklausur 2 · {nr} von 30', timeout=3000)
+    pruefe(p.locator('.urteil').count() == 1, 'Ende: Frage öffnet ohne Lösung')
+    p.click('.kern-knopf')
+    p.wait_for_selector('h3:text-is("Kern")')
+    g.foto('kern')
+    p.click('.kopf .zurueck')
+    expect(marke).to_have_text(f'Probeklausur 2 · {nr} von 30', timeout=3000)
+    p.click('.kopf .zurueck')
+    p.wait_for_selector('.kreis')
+    p.click('.kopf .zurueck')
+    p.wait_for_selector('text=Wie die echte Klausur')
+    pruefe(p.locator('button:has-text("fortsetzen")').count() == 0, 'Probeklausur-Seite: abgegebener Durchgang noch zum Fortsetzen')
+    # Abbrechen nur über die Pause, mit Rückfrage; kein Eintrag im Verzeichnis
+    zeilen = p.locator('.durchgang').count()
+    p.click('button:has-text("Probeklausur 1 ·")')
+    p.click('.uhr')
+    p.click('.pause button:text-is("Abbrechen")')
+    pruefe(p.locator('.pause').count() == 1, 'Abbrechen ohne Rückfrage')
+    p.click('.pause button:text-is("Abbrechen")')
+    p.wait_for_selector('text=Wie die echte Klausur')
+    pruefe(p.locator('.durchgang').count() == zeilen and p.locator('button:has-text("fortsetzen")').count() == 0, 'Abbrechen: Durchgang bleibt stehen')
+    p.click('.kopf .zurueck')
+    g.start()
+
+
+def hoehe_und_thema_ende(g, fach, name):
+    """Handy: zurück aus einem Thema auf derselben Höhe der Themenliste; Themenrunde bis zum Ende, Kreis und Liste
+    gegen die Lernlogik, falsche Frage öffnen, Kern › und zurück, ☆ N und zurück zum Ende."""
+    p = g.page
+    g.fach(name)
+    p.click('button:text-is("Themen")')
+    p.wait_for_selector('.balken')
+    p.evaluate('window.scrollTo(0, document.documentElement.scrollHeight / 2)')
+    g.warte()
+    y0 = p.evaluate('window.scrollY')
+    p.evaluate("document.elementFromPoint(innerWidth / 2, innerHeight / 2).closest('.balken').click()")
+    p.wait_for_selector('text=1 · Meditricks zum Thema, ganz')
+    p.click('.kopf .zurueck')
+    p.wait_for_selector('.balken')
+    g.warte(0.8)
+    y1 = p.evaluate('window.scrollY')
+    pruefe(y0 > 0 and abs(y1 - y0) <= 2, f'Themenliste: zurück auf Höhe {y1} statt {y0}')
+    # Kleinstes Thema mit mindestens vier Fragen, nur Optionen: erste falsch, übrige richtig
+    daten = json.loads((FERN / f'fragen-{fach}.json').read_text('utf-8'))
+    t = min((t for t in daten['themen'] if len(t['fragen']) >= 4 and all(q['typ'] in ('positiv', 'negativ') for q in t['fragen'])),
+            key=lambda t: len(t['fragen']))
+    zeile = p.locator('.balken').filter(has=p.locator('strong', has_text=re.compile(rf'^{t["rang"]}\s*$')))
+    zeile.scroll_into_view_if_needed()
+    zeile.click()
+    p.wait_for_selector('text=1 · Meditricks zum Thema, ganz')
+    von_vorn = p.locator('button:text-is("Alle von vorn")')
+    if von_vorn.count():
+        von_vorn.click()
+    else:
+        p.locator('section.karte', has_text='3 · Fragen').locator('button.haupt').click()
+    n = len(t['fragen'])
+    for k, q in enumerate(t['fragen']):
+        expect(p.locator('.kopf .marke')).to_have_text(f'{t["rang"]} · Frage {q["nr"]} von {n}', timeout=3000)
+        beantworten(g, {'typ': q['typ'], 'optionen': [bool(o.get('richtig')) for o in q['optionen']]}, k > 0, f'Thema {t["rang"]}')
+        if k == 1:
+            p.click('.stern')
+        p.click('button:text-is("Fertig")' if k == n - 1 else 'button:text-is("Weiter ›")')
+    p.wait_for_selector('.kreis')
+    g.warte()
+    st = p.evaluate(THEMA_JS, [fach, t['rang']])
+    pruefe(p.locator('.kreis-mitte strong').inner_text() == f'{st["richtig"]}/{st["gesamt"]}', 'Themenende: Kreis passt nicht zur Lernlogik')
+    pruefe(p.locator('.falsch-zeile').count() == len(st['falschIds']) >= 1, 'Themenende: Liste falscher Fragen passt nicht')
+    pruefe(p.locator('button.stern-start').inner_text() == f'☆ {st["markiert"]}', 'Themenende: ☆ zählt falsch')
+    pruefe(p.locator('text=Runde beendet').count() == 0, 'Themenende: noch „Runde beendet“')
+    g.breite_ok('Themenende')
+    g.foto('thema-ende')
+    p.locator('.falsch-zeile').first.click()
+    p.wait_for_selector('.urteil')
+    pruefe(p.locator('.urteil').inner_text() == 'Falsch', 'Themenende: geöffnete Frage nicht falsch')
+    p.click('.kern-knopf')
+    p.wait_for_selector('h3:text-is("Kern")')
+    p.click('.kopf .zurueck')
+    p.wait_for_selector('.urteil')
+    p.click('.kopf .zurueck')
+    p.wait_for_selector('.kreis')
+    # ☆ N: die markierten des Themas, „Fertig“ führt zurück zum selben Ende, ‹ von dort ins Thema
+    p.click('button.stern-start')
+    for k in range(st['markiert']):
+        p.wait_for_selector('.kopf .marke')
+        p.click('button:text-is("Fertig")' if k == st['markiert'] - 1 else 'button:text-is("Weiter ›")')
+        g.warte(0.3)
+    p.wait_for_selector('.kreis')
+    p.click('.kopf .zurueck')
+    p.wait_for_selector('text=1 · Meditricks zum Thema, ganz')
+    p.click('.kopf .zurueck')
+    p.wait_for_selector('.balken')
+    p.click('.kopf .zurueck')
+    g.start()
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--alt', default='v1.23', help='Git-Tag der Fassung, die gerade live ist')
+    ap.add_argument('--alt', default='v1.23.1', help='Git-Tag der Fassung, die gerade live ist')
     ap.add_argument('--sichtbar', action='store_true')
     ap.add_argument('--nur', nargs='*', help='nur diese Fächer durchkreuzen (IDs), für schnelle Läufe')
     arg = ap.parse_args()
@@ -698,110 +1024,137 @@ def main():
     faecher = daten_vorbereiten()
     kreuzen = [f for f in faecher if not arg.nur or f['id'] in arg.nur]
     alt = alte_fassung(arg.alt)
-    for profil in ('handy', 'laptop'):
+    for profil in ('handy', 'laptop', 'alt'):
         shutil.rmtree(ARBEIT / f'profil-{profil}', ignore_errors=True)
     server = Server(('localhost', PORT), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    p = sync_playwright().start()
     try:
-        with sync_playwright() as p:
-            # 1. Ältere Fassung: zwei Antworten in Innere, Drive lehnt ab, sie liegen nur im Gerät
-            print(f'1. {arg.alt}: Antworten nur im Gerät')
-            ZUSTAND['web'] = alt
-            g = Geraet(p, 'handy', ARBEIT / 'profil-handy', 'handy', arg.sichtbar)
-            anmelden(g)
-            ZUSTAND['sperre'] = True
-            g.erlaubt = [r'status of 503']
-            g.fach('Innere Teil 1')
-            g.page.click('.karte button.haupt')
-            g.page.locator('section.karte', has_text='3 · Fragen').locator('button.haupt').click()
-            for _ in range(2):
-                if g.page.locator('.wahl .option').count():
-                    g.page.locator('.wahl .option').first.click()
-                    if g.page.locator('button:text-is("Prüfen")').count():
-                        g.page.click('button:text-is("Prüfen")')
-                else:
-                    g.page.click('button:text-is("Lösung zeigen")')
-                    g.page.click('button:text-is("Gewusst")')
-                g.page.wait_for_selector('.urteil')
-                g.page.click('button:text-is("Weiter ›")')
-            time.sleep(1)
-            nur_lokal = set(g.stand('innere')['versuche'])
-            pruefe(len(nur_lokal) == 2, f'alte Fassung: {len(nur_lokal)} Versuche statt 2')
-            pruefe(not (nur_lokal & fern_versuche('innere')), 'alte Fassung: Antworten trotz Sperre auf Drive')
-            g.schliessen()
-            ZUSTAND['sperre'] = False
+        # 1. Ältere Fassung: zwei Antworten in Innere, Drive lehnt ab, sie liegen nur im Gerät
+        print(f'1. {arg.alt}: Antworten nur im Gerät')
+        ZUSTAND['web'] = alt
+        g = Geraet(p, 'handy', ARBEIT / 'profil-handy', 'handy', arg.sichtbar)
+        anmelden(g)
+        ZUSTAND['sperre'] = True
+        g.erlaubt = [r'status of 503']
+        g.fach('Innere Teil 1')
+        # Was schon auf Drive stand, zählt nicht: nur die zwei neuen Antworten liegen allein im Gerät
+        schon_da = set(g.stand('innere')['versuche'])
+        g.page.click('.karte button.haupt')
+        g.page.locator('section.karte', has_text='3 · Fragen').locator('button.haupt').click()
+        for _ in range(2):
+            if g.page.locator('.wahl .option').count():
+                g.page.locator('.wahl .option').first.click()
+                if g.page.locator('button:text-is("Prüfen")').count():
+                    g.page.click('button:text-is("Prüfen")')
+            else:
+                g.page.click('button:text-is("Lösung zeigen")')
+                g.page.click('button:text-is("Gewusst")')
+            g.page.wait_for_selector('.urteil')
+            g.page.click('button:text-is("Weiter ›")')
+        time.sleep(1)
+        nur_lokal = set(g.stand('innere')['versuche']) - schon_da
+        pruefe(len(nur_lokal) == 2, f'alte Fassung: {len(nur_lokal)} Versuche statt 2')
+        pruefe(not (nur_lokal & fern_versuche('innere')), 'alte Fassung: Antworten trotz Sperre auf Drive')
+        g.page.click('.kopf .zurueck')
+        g.page.click('.kopf .zurueck')
+        g.start()
+        alt_probe = alte_probe(g)
+        g.schliessen()
+        ZUSTAND['sperre'] = False
 
-            # 2. Neue Fassung im selben Browser
-            print('2. neue Fassung: Lernstand übernommen und abgeglichen')
-            ZUSTAND['web'] = REPO / 'web'
-            g = Geraet(p, 'handy', ARBEIT / 'profil-handy', 'handy', arg.sichtbar)
-            g.page.goto(ADRESSE)
-            g.start()
-            pruefe(nur_lokal <= set(g.stand('innere')['versuche']), 'Update: Antworten aus dem Gerät verloren')
-            ende = time.time() + 30
-            while time.time() < ende and not nur_lokal <= fern_versuche('innere'):
-                time.sleep(1)
-            pruefe(nur_lokal <= fern_versuche('innere'), 'Update: Antworten aus dem Gerät nicht nach Drive')
-            g.page.reload()
-            g.start()
-            g.page.click('.zahnrad')
-            version = g.page.locator('text=/^Version /').inner_text()
-            print('   ', version)
+        # 2. Neue Fassung im selben Browser
+        print('2. neue Fassung: Lernstand übernommen und abgeglichen')
+        ZUSTAND['web'] = REPO / 'web'
+        g = Geraet(p, 'handy', ARBEIT / 'profil-handy', 'handy', arg.sichtbar)
+        g.page.goto(ADRESSE)
+        did = probe_nach_update(g, alt_probe)
+        pruefe(nur_lokal <= set(g.stand('innere')['versuche']), 'Update: Antworten aus dem Gerät verloren')
+        ende = time.time() + 30
+        while time.time() < ende and not nur_lokal <= fern_versuche('innere'):
+            time.sleep(1)
+        pruefe(nur_lokal <= fern_versuche('innere'), 'Update: Antworten aus dem Gerät nicht nach Drive')
+        g.page.reload()
+        g.start()
+        g.page.click('.zahnrad')
+        version = g.page.locator('text=/^Version /').inner_text()
+        print('   ', version)
+        g.page.click('.kopf .zurueck')
+        g.start()
+        if did:
+            print('2b. gemischte Fassungen: ältere löscht keinen Durchgang dauerhaft')
+            g.schliessen()
+            g = gemischte_fassungen(p, alt, faecher, did, arg.sichtbar)
+
+        # 3. Handy, dann Laptop: alle Fächer
+        staende = {}
+        for name, art in (('handy', 'handy'), ('laptop', 'laptop')):
+            print(f'3. {name}: alle Fächer')
+            if name == 'laptop':
+                g.schliessen()
+                g = Geraet(p, 'laptop', ARBEIT / 'profil-laptop', 'laptop', arg.sichtbar)
+                anmelden(g)
+                # Der Laptop sieht nach der Anmeldung alles, was das Handy beantwortet hat
+                for f in faecher:
+                    pruefe(staende[f['id']] <= set(g.stand(f['id'])['versuche']), f'laptop: Antworten des Handys fehlen in {f["name"]}')
+            g.foto('start')
+            g.breite_ok('Start')
+            for f in kreuzen:
+                marathon_fach(g, f['id'], f['name'])
+                print(f'   {f["name"]} ok' if not FEHLER else f'   {f["name"]} ({len(FEHLER)} Fehler bisher)')
+            if art == 'handy':
+                wischen_pruefen(g, kreuzen[0]['id'], kreuzen[0]['name'])
+                print('   Wischen ok' if not FEHLER else f'   Wischen ({len(FEHLER)} Fehler bisher)')
+                wischen_dauer(g, kreuzen[-1]['id'], kreuzen[-1]['name'])
+                print('   Dauerwischen ok' if not FEHLER else f'   Dauerwischen ({len(FEHLER)} Fehler bisher)')
+                zuruecksetzen_pruefen(g, kreuzen[0]['id'], kreuzen[0]['name'])
+                print('   Zurücksetzen ok' if not FEHLER else f'   Zurücksetzen ({len(FEHLER)} Fehler bisher)')
+                hoehe_und_thema_ende(g, 'mibi', 'MiBi Teil 1')
+                print('   Höhe und Themenende ok' if not FEHLER else f'   Höhe und Themenende ({len(FEHLER)} Fehler bisher)')
+                if did:
+                    probe_pruefen(g, did)
+                    print('   Probeklausur ok' if not FEHLER else f'   Probeklausur ({len(FEHLER)} Fehler bisher)')
+            elif did:
+                probe_abgeben_pruefen(g, did)
+                print('   Abgabe ok' if not FEHLER else f'   Abgabe ({len(FEHLER)} Fehler bisher)')
+            g.fach('MiBi Teil 1')
+            g.page.click('button.marathon')
+            g.foto('frage')
             g.page.click('.kopf .zurueck')
             g.start()
-
-            # 3. Handy, dann Laptop: alle Fächer
-            staende = {}
-            for name, art in (('handy', 'handy'), ('laptop', 'laptop')):
-                print(f'3. {name}: alle Fächer')
-                if name == 'laptop':
-                    g.schliessen()
-                    g = Geraet(p, 'laptop', ARBEIT / 'profil-laptop', 'laptop', arg.sichtbar)
-                    anmelden(g)
-                    # Der Laptop sieht nach der Anmeldung alles, was das Handy beantwortet hat
-                    for f in faecher:
-                        pruefe(staende[f['id']] <= set(g.stand(f['id'])['versuche']), f'laptop: Antworten des Handys fehlen in {f["name"]}')
-                g.foto('start')
-                g.breite_ok('Start')
-                for f in kreuzen:
-                    marathon_fach(g, f['id'], f['name'])
-                    print(f'   {f["name"]} ok' if not FEHLER else f'   {f["name"]} ({len(FEHLER)} Fehler bisher)')
-                if art == 'handy':
-                    wischen_pruefen(g, kreuzen[0]['id'], kreuzen[0]['name'])
-                    print('   Wischen ok' if not FEHLER else f'   Wischen ({len(FEHLER)} Fehler bisher)')
-                    wischen_dauer(g, kreuzen[-1]['id'], kreuzen[-1]['name'])
-                    print('   Dauerwischen ok' if not FEHLER else f'   Dauerwischen ({len(FEHLER)} Fehler bisher)')
-                    zuruecksetzen_pruefen(g, kreuzen[0]['id'], kreuzen[0]['name'])
-                    print('   Zurücksetzen ok' if not FEHLER else f'   Zurücksetzen ({len(FEHLER)} Fehler bisher)')
-                g.fach('MiBi Teil 1')
-                g.page.click('button.marathon')
-                g.foto('frage')
-                g.page.click('.kopf .zurueck')
-                g.start()
-                if 'mibi' in [f['id'] for f in kreuzen]:
-                    marathon_bis_ende(g, 'mibi', 'MiBi Teil 1', beantworten_alle=(name == 'laptop'))
-                rundgang(g)
-                abgleichen(g, faecher, 'Abgleich')
-                vorher = {f['id']: set(g.stand(f['id'])['versuche']) for f in faecher}
-                g.page.reload()
-                g.start()
-                for f in faecher:
-                    pruefe(vorher[f['id']] == set(g.stand(f['id'])['versuche']), f'{name}: nach Neuladen anders in {f["name"]}')
-                zahlen_pruefen(g, 'mibi', 'nach Neuladen')
-                staende = vorher
-
-            # Das Handy holt die Antworten des Laptops
-            g.schliessen()
-            g = Geraet(p, 'handy', ARBEIT / 'profil-handy', 'handy', arg.sichtbar)
-            g.page.goto(ADRESSE)
+            if 'mibi' in [f['id'] for f in kreuzen]:
+                marathon_bis_ende(g, 'mibi', 'MiBi Teil 1', beantworten_alle=(name == 'laptop'))
+            rundgang(g)
+            abgleichen(g, faecher, 'Abgleich')
+            vorher = {f['id']: set(g.stand(f['id'])['versuche']) for f in faecher}
+            g.page.reload()
             g.start()
-            ende = time.time() + 40
-            while time.time() < ende and not all(staende[f['id']] <= set(g.stand(f['id'])['versuche']) for f in faecher):
-                time.sleep(1)
             for f in faecher:
-                pruefe(staende[f['id']] <= set(g.stand(f['id'])['versuche']), f'handy: Antworten des Laptops fehlen in {f["name"]}')
-            g.schliessen()
+                pruefe(vorher[f['id']] == set(g.stand(f['id'])['versuche']), f'{name}: nach Neuladen anders in {f["name"]}')
+            zahlen_pruefen(g, 'mibi', 'nach Neuladen')
+            staende = vorher
+
+        # Das Handy holt die Antworten des Laptops
+        g.schliessen()
+        g = Geraet(p, 'handy', ARBEIT / 'profil-handy', 'handy', arg.sichtbar)
+        g.page.goto(ADRESSE)
+        g.start()
+        ende = time.time() + 40
+        while time.time() < ende and not all(staende[f['id']] <= set(g.stand(f['id'])['versuche']) for f in faecher):
+            time.sleep(1)
+        for f in faecher:
+            pruefe(staende[f['id']] <= set(g.stand(f['id'])['versuche']), f'handy: Antworten des Laptops fehlen in {f["name"]}')
+        if did:
+            pruefe(warten_bis(lambda: (g.stand('mibi')['proben'].get(did) or {}).get('abgegeben') is not None, 20),
+                   'handy: Abgabe des Laptops fehlt')
+        g.schliessen()
+    except Exception:
+        # Absturz: Bild des zuletzt geöffneten Geräts, damit sichtbar ist, wo es stand
+        with contextlib.suppress(Exception):
+            GERAETE[-1].foto('absturz')
+        raise
     finally:
+        p.stop()
         server.shutdown()
 
     print(f'\n{len(FEHLER)} Fehler, {len(WARNUNGEN)} Warnungen')

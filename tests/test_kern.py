@@ -561,5 +561,53 @@ class RankingHaken(unittest.TestCase):
             self.assertEqual(r['schritte']['4']['kern']['wert'], 'ja')
 
 
+class Proben(unittest.TestCase):
+    """Durchgänge der Probeklausur überstehen das Zusammenführen, gleiche Vektoren wie die App."""
+
+    def test_vektoren_in_beiden_richtungen(self):
+        # Optional versuche (liegen bei a) und geloescht: IDs, die danach einen Grabstein tragen müssen
+        for fall in lade('proben.json'):
+            with self.subTest(fall['name']):
+                a = {'proben': fall['a'], 'versuche': fall.get('versuche', {})}
+                for r in (kern.zusammenfuehren(a, {'proben': fall['b']}), kern.zusammenfuehren({'proben': fall['b']}, a)):
+                    self.assertEqual(r['proben'], fall['erwartet'])
+                    tot = sorted(v['id'] for vs in r['versuche'].values() for v in vs if v.get('geloescht'))
+                    self.assertEqual(tot, fall.get('geloescht', []))
+
+    def test_stand_ohne_proben_loescht_keinen(self):
+        fall = lade('proben.json')[1]
+        alt = kern.leerer_fortschritt('test')
+        del alt['proben']
+        for r in (kern.zusammenfuehren(alt, {'proben': fall['a']}), kern.zusammenfuehren({'proben': fall['a']}, alt)):
+            self.assertEqual(set(r['proben']), set(fall['a']))
+
+
+class Wuensche(unittest.TestCase):
+    """Lernwunsch kürzen (Werkzeug) und Zusammenführen mit der alten Fassung eines Geräts, Vektoren wie in der App."""
+
+    W = lade('wuensche.json')
+
+    def test_aendern(self):
+        for fall in self.W['aendern']:
+            with self.subTest(fall['name']):
+                vorher = copy.deepcopy(fall['vorher'])
+                self.assertEqual(kern.wunsch_aendern(fall['vorher'], fall['id'], fall['text'], fall['jetzt']), fall['nachher'])
+                self.assertEqual(fall['vorher'], vorher)
+                for x in (kern.wuensche_zusammenfuehren(fall['vorher'], fall['nachher']),
+                          kern.wuensche_zusammenfuehren(fall['nachher'], fall['vorher'])):
+                    self.assertEqual(x['wuensche'][fall['id']], fall['nachher']['wuensche'][fall['id']])
+
+    def test_fehler(self):
+        for fall in self.W['fehler']:
+            with self.subTest(fall['name']), self.assertRaises(ValueError):
+                kern.wunsch_aendern(fall['vorher'], fall['id'], fall['text'], '2026-12-12T08:00:00.000Z')
+
+    def test_zusammenfuehren(self):
+        for fall in self.W['zusammenfuehren']:
+            with self.subTest(fall['name']):
+                for x in (kern.wuensche_zusammenfuehren(fall['a'], fall['b']), kern.wuensche_zusammenfuehren(fall['b'], fall['a'])):
+                    self.assertEqual([w['text'] for w in kern.wuensche_liste(x)], fall['liste'])
+
+
 if __name__ == '__main__':
     unittest.main()

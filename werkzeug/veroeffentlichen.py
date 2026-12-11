@@ -9,6 +9,8 @@ Aufruf:
   python veroeffentlichen.py lernskript <fach> <datei.md> <ordner-id>
                                                     Lernskript als neue JARVIS-Datei in den Ordner legen (einmalig je Fach)
   python veroeffentlichen.py liste                  alle App-Dateien mit ID und Änderungszeit
+  python veroeffentlichen.py hunt                   Lernwünsche aus der App mit ID
+  python veroeffentlichen.py wunsch <id> "<text>"   Text eines Lernwunschs ersetzen (etwa auf ein Stichwort kürzen)
 
 Erwartet: Zugang JARVIS wie im Skill aufgaben (~/.config/jarvis). Raus: Text auf der Konsole, bei Fehler Code 1.
 """
@@ -16,10 +18,12 @@ Erwartet: Zugang JARVIS wie im Skill aufgaben (~/.config/jarvis). Raus: Text auf
 import hashlib
 import json
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -36,6 +40,7 @@ sys.path.insert(0, str(Path(r"G:/Meine Ablage/2nd Brain/.claude/skills/aufgaben/
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import aufgaben
 import faecher
+import kern
 
 # Fächer und ihre Namen aus faecher.py, in derselben Reihenfolge wie dort (= Reihenfolge der Knöpfe in der App)
 FAECHER = {fach: cfg["name"] for fach, cfg in faecher.FAECHER.items()}
@@ -217,19 +222,46 @@ def hunt_datei(ordner: str) -> dict:
     return anlegen("hunt.json", leer, "application/json", [ordner], {"altfragenApp": "hunt"})
 
 
-def hunt_zeigen() -> None:
-    """Lernwünsche, die Emil in der App notiert hat, älteste zuerst; entfernte fehlen."""
+def hunt_lesen() -> tuple[dict, dict]:
+    """hunt.json von Drive. Raus: Datei (mit id) und Inhalt; eine leere Datei gilt als leerer Stand."""
     da = einzeln(finden("hunt"), "Hunt")
     if not da:
         raise Fehler("hunt.json fehlt, erst 'veroeffentlichen.py hunt --anlegen'")
     roh = anfrage("GET", f"{API}/files/{da['id']}?alt=media")
     # Drive liefert JSON schon als dict; eine leere Datei kommt als Bytes
-    stand = roh if isinstance(roh, dict) else (json.loads(roh) if roh.strip() else {})
-    offen = [w for w in (stand.get("wuensche") or {}).values() if not w.get("geloescht") and w.get("text")]
-    for w in sorted(offen, key=lambda w: w.get("zeit") or ""):
-        print(f"{(w.get('zeit') or '')[:16]}  {w['text']}")
+    return da, roh if isinstance(roh, dict) else (json.loads(roh) if roh.strip() else {})
+
+
+def hunt_zeigen() -> None:
+    """Lernwünsche, die Emil in der App notiert hat, zuerst notierte zuerst, mit ID; entfernte fehlen."""
+    _, stand = hunt_lesen()
+    offen = kern.wuensche_liste(stand)
+    for w in offen:
+        print(f"{w['id']}  {(w['zeit'] or '')[:16]}  {w['text']}")
     if not offen:
         print("keine Lernwünsche")
+
+
+def wunsch_aendern(wid: str, text: str) -> None:
+    """Text eines Lernwunschs auf Drive ersetzen (kern.wunsch_aendern). Schreibt die App im selben Moment ihren
+    älteren Stand, wäre die Änderung weg: deshalb nach 3 s nachlesen und höchstens dreimal schreiben. Neue
+    Wünsche der App bleiben dabei, weil jedes Schreiben vom frisch gelesenen Stand ausgeht."""
+    for versuch in range(4):
+        da, stand = hunt_lesen()
+        jetzt = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        try:
+            neu = kern.wunsch_aendern(stand, wid, text, jetzt)
+        except ValueError as e:
+            raise Fehler(str(e)) from e
+        # Steht der Text schon so da: beim ersten Lesen unverändert, danach geschrieben und bestätigt
+        if neu == stand:
+            print("unverändert" if versuch == 0 else f"{wid}: {neu['wuensche'][wid]['text']}")
+            return
+        if versuch == 3:
+            break
+        ersetzen(da["id"], json.dumps(neu, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), "application/json")
+        time.sleep(3)
+    raise Fehler(f"{wid}: die App hat die Änderung dreimal überschrieben, später nochmal")
 
 
 def lernskript_anlegen(fach: str, pfad: str, ordner_id: str) -> None:
@@ -253,6 +285,8 @@ def liste() -> None:
 
 
 def main() -> None:
+    # Umgeleitet (aus dem Chat) schreibt Windows sonst cp1252 und bricht bei Zeichen wie β oder → ab
+    sys.stdout.reconfigure(encoding="utf-8")
     befehl = sys.argv[1:2]
     try:
         if befehl == ["fragen"]:
@@ -271,6 +305,8 @@ def main() -> None:
             if "--anlegen" in sys.argv:
                 konfig_schreiben(app_ordner())
             hunt_zeigen()
+        elif befehl == ["wunsch"] and len(sys.argv) == 4:
+            wunsch_aendern(sys.argv[2], sys.argv[3])
         else:
             print(__doc__)
             sys.exit(1)

@@ -51,7 +51,61 @@ p { margin: 0; }
 .urteil.schlecht { color: var(--schlecht); }
 .hinweis { color: var(--leise); font-size: 13px; margin: 0; }
 .institut { border-left: 3px solid var(--stern); padding: 3px 0 3px 10px; font-size: 15px; font-weight: 600; margin: 0; }
-.uhr { font-weight: 700; font-size: 15px; text-align: right; }
+/* Probeklausur: Uhr (antippen hält an), Knopf für die Nummern, Nummern mit Flaggen-Ecke, Fähnchen, Pause */
+.probe-leiste { display: flex; gap: 9px; }
+.uhr { font: inherit; font-weight: 700; font-size: 17px; font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--linie); background: var(--flaeche); color: var(--text); cursor: pointer; touch-action: manipulation; }
+.uhr.steht { color: var(--leise); }
+div.uhr { cursor: default; font-size: 15px; }
+.uhr-zeichen { font-size: 14px; color: var(--leise); }
+.liste-knopf { font: inherit; font-size: 15px; flex: 1; min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--linie); background: transparent; color: var(--leise); text-align: right; cursor: pointer; touch-action: manipulation; }
+.liste-knopf.an { color: var(--text); border-color: var(--akzent); }
+.nummern { display: grid; grid-template-columns: repeat(6, 1fr); gap: 7px; }
+.nummer { position: relative; overflow: hidden; font: inherit; font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; min-height: 44px; border-radius: 10px; border: 1px solid var(--linie); background: transparent; color: var(--leise); cursor: pointer; touch-action: manipulation; }
+.nummer.beantwortet { background: var(--wahl); border-color: var(--akzent); color: var(--text); }
+.nummer.richtig { background: var(--gut-grund); border-color: var(--gut); color: var(--text); }
+.nummer.falsch { background: var(--schlecht-grund); border-color: var(--schlecht); color: var(--text); }
+.nummer.jetzt { outline: 2px solid var(--text); outline-offset: 1px; }
+.nr-flagge { position: absolute; top: 0; right: 0; border-style: solid; border-width: 0 14px 14px 0; border-color: transparent currentColor transparent transparent; }
+.flaggen { display: flex; gap: 9px; justify-content: center; }
+.flagge { flex: 1; max-width: 72px; min-height: 48px; padding: 0; display: flex; align-items: center; justify-content: center; border-radius: 12px; border: 1px solid var(--linie); background: transparent; opacity: .5; cursor: pointer; touch-action: manipulation; }
+.flagge svg { width: 24px; height: 24px; }
+.flagge.an { opacity: 1; border-color: currentColor; background: var(--flaeche); }
+.f-rot { color: #ef7d74; }
+.f-orange { color: #f0a35e; }
+.f-gelb { color: #f2c14e; }
+.f-gruen { color: #4ecb8d; }
+.pause { align-items: center; text-align: center; padding: 28px 14px; }
+.pause-zeichen { font-size: 40px; line-height: 1; margin: 0; color: var(--leise); }
+.knopf-unter { display: block; font-size: 13px; font-weight: 600; color: var(--stern); }
+/* Unter jeder gelösten Frage: Kern des Themas */
+.kern-knopf { font: inherit; align-self: flex-start; min-height: 44px; padding: 0 2px; border: 0; background: transparent; color: var(--akzent); font-weight: 650; cursor: pointer; touch-action: manipulation; }
+/* Ende einer Themenrunde und Probeklausur: Kreis, falsche Fragen, Verzeichnis der Durchgänge */
+.kreis { position: relative; width: 168px; height: 168px; margin: 6px auto 0; }
+.kreis svg { display: block; width: 100%; height: 100%; }
+.kreis circle { fill: none; stroke-width: 10; }
+.kreis-rest { stroke: var(--linie); }
+.kreis-gut { stroke: var(--gut); }
+.kreis-falsch { stroke: var(--schlecht); }
+.kreis-mitte { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.kreis-mitte strong { font-size: 30px; font-variant-numeric: tabular-nums; }
+.kreis-mitte span { font-size: 13px; color: var(--leise); }
+.kreis + .urteil { text-align: center; margin: 0; }
+.kreis-zeile { text-align: center; color: var(--leise); margin: 0; }
+.stern-start { color: var(--stern); font-weight: 650; }
+.falsch-titel { margin-top: 8px; }
+.falsch-liste, .durchgaenge { display: flex; flex-direction: column; gap: 7px; }
+.falsch-zeile { font: inherit; color: inherit; display: flex; gap: 10px; align-items: flex-start; width: 100%; padding: 10px 12px; text-align: left; border-radius: 12px; border: 1px solid var(--linie); background: var(--flaeche); cursor: pointer; touch-action: manipulation; }
+.fz-nr { flex: none; min-width: 26px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--schlecht); }
+.fz-nr.leer { color: var(--leise); }
+.fz-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; overflow-wrap: anywhere; }
+.fz-antwort { font-size: 15px; font-weight: 600; }
+.fz-antwort .zeichen.zu { color: var(--gut); }
+.fz-antwort .zeichen.nicht { color: var(--schlecht); }
+.fz-grund { font-size: 13px; color: var(--leise); display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.fz-pfeil { flex: none; align-self: center; font-size: 20px; line-height: 1; color: var(--leise); }
+.durchgang { font: inherit; color: inherit; display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; width: 100%; min-height: 50px; padding: 10px 12px; text-align: left; border-radius: 12px; border: 1px solid var(--linie); background: var(--flaeche); cursor: pointer; touch-action: manipulation; }
+.dg-zeit { font-size: 14px; color: var(--leise); font-variant-numeric: tabular-nums; }
+.dg-punkte { font-weight: 700; font-variant-numeric: tabular-nums; }
 .md { font-size: 16px; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 6px; }
 .md ul, .md ol { margin: 0; padding-left: 20px; }
 .md li { margin: 2px 0; }
@@ -225,6 +279,10 @@ html, body { overflow-x: clip; }
   .option.gewaehlt.frisch { animation: gewaehlt 200ms ease-out; }
   /* Stern und Haken ploppen beim Setzen */
   .stern.an.frisch, .haken.an.frisch .kasten { animation: ploppen 460ms cubic-bezier(.3, 1.6, .5, 1); }
+  .flagge.an.frisch { animation: ploppen 360ms cubic-bezier(.3, 1.6, .5, 1); }
+  .kreis.frisch circle:not(.kreis-rest) { animation: bogen 900ms cubic-bezier(.2, .8, .2, 1) both; }
+  .kreis.frisch .kreis-falsch { animation-delay: 250ms; }
+  .kreis.frisch .kreis-mitte { animation: auftauchen 400ms ease-out 300ms both; }
   /* Doppeltipp: Stern ploppt auf und verfliegt */
   .stern-blitz { animation: blitz 650ms cubic-bezier(.2, .8, .2, 1) forwards; }
 }
@@ -238,6 +296,7 @@ html, body { overflow-x: clip; }
 @keyframes urteil { from { opacity: 0; transform: translateY(6px); } }
 @keyframes gewaehlt { from { background-color: var(--flaeche); border-color: var(--linie); } }
 @keyframes blitz { 0% { opacity: 0; transform: scale(.5); } 25% { opacity: 1; transform: scale(1.12); } 55% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(.9) translateY(-14px); } }
+@keyframes bogen { from { stroke-dasharray: 0 400; } }
 @keyframes ploppen { 0% { transform: scale(.55); } 55% { transform: scale(1.22); } 100% { transform: scale(1); } }
 
 /* Klappfelder öffnen und schließen weich, wo der Browser Höhen bis „auto“ animieren kann (Chrome ab 131) */
