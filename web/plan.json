@@ -4,7 +4,7 @@
  "routine": "Morgens zuerst 90 min Innere in Pomodoros, an freien Tagen ein zweiter Block",
  "wochen": [
   {"fach": "innere", "bis": "2026-12-13", "themen": [2, 9, 17, 19, 36, 40, 41], "extra": ["Fall: Ikterus nach Asienreise"]},
-  {"fach": "innere", "bis": "2026-12-20", "themen": [1, 7, 11, 32, 38, 42], "extra": ["Fallvorstellung Kinder dreimal laut, mit Aufnahme"]},
+  {"fach": "innere", "bis": "2026-12-20", "themen": [1, 7, 11, 32, 38, 42], "extra": ["Fallvorstellung Kinder üben"]},
   {"fach": "innere", "bis": "2026-12-27", "themen": [4, 5, 10, 22, 33], "extra": ["Fall: Teerstuhl unter Diclofenac"]},
   {"fach": "innere", "bis": "2027-01-03", "themen": [12, 15, 16, 30], "extra": ["Fall: Blutige Durchfälle beim jungen Mann"]},
   {"fach": "innere", "bis": "2027-01-10", "themen": [28, 31, 3], "extra": ["Fall: Ödeme und schäumender Urin"]},
@@ -36,7 +36,7 @@
  "nachholenHinweis": "Alle paar Tage ein Meditrick neben dem Hauptfach",
  "bisFebruar": [
   {"wann": "ab Mo 07.12.", "was": "Innere Teil 1 jeden Morgen als erster Block, durch bis So 07.02. · Klausur Mo 15.02."},
-  {"wann": "Sa 12.–So 13.12.", "was": "Einstieg Kinderheilkunde: Basics, Normwerte, ABCDE in Amboss"},
+  {"wann": "Mo 14.–Fr 18.12.", "was": "Einstieg Kinderheilkunde: Basics, Normwerte, ABCDE in Amboss"},
   {"wann": "21.12.–10.01.", "was": "Humangenetik vor dem Seminar: A-Themen bis So 03.01., Formalgenetik bis So 10.01. · Klausur Fr 12.02."},
   {"wann": "Sa 02.–Do 07.01.", "was": "Frauenheilkunde: Testat in der App, 58 Fragen, etwa 5 am Tag, dazu A-Themen"},
   {"wann": "11.–19.01.", "was": "Seminar Humangenetik: je Tag das Skript des nächsten Moduls und seine Themen in der App"},
