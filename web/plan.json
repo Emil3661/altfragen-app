@@ -1,17 +1,17 @@
 {
  "format": 1,
- "stand": "2026-12-11",
+ "stand": "2026-12-14",
  "routine": "Morgens zuerst 90 min Innere in Pomodoros, an freien Tagen ein zweiter Block",
  "wochen": [
   {"fach": "innere", "bis": "2026-12-13", "themen": [2, 9, 17, 19, 36, 40, 41], "extra": ["Fall: Ikterus nach Asienreise"]},
   {"fach": "innere", "bis": "2026-12-20", "themen": [1, 7, 11, 32, 38, 42]},
   {"fach": "innere", "bis": "2026-12-27", "themen": [4, 5, 10, 22, 33], "extra": ["Fall: Teerstuhl unter Diclofenac"]},
-  {"fach": "innere", "bis": "2027-01-03", "themen": [12, 15, 16, 30], "extra": ["Fall: Blutige Durchfälle beim jungen Mann"]},
-  {"fach": "innere", "bis": "2027-01-10", "themen": [28, 31, 3], "extra": ["Fall: Ödeme und schäumender Urin"]},
-  {"fach": "innere", "bis": "2027-01-17", "themen": [14, 23], "extra": ["Fall: Makrohämaturie nach einem Infekt"]},
-  {"fach": "innere", "bis": "2027-01-24", "themen": [35, 39, 43, 6, 13, 25, 37], "extra": ["Fall: Thrombozytensturz unter Heparin"]},
-  {"fach": "innere", "bis": "2027-01-31", "themen": [20, 24, 34, 44, 45, 8, 18, 27, 46], "extra": ["Fall: Knochenschmerzen und Hyperkalzämie"]},
-  {"fach": "innere", "bis": "2027-02-07", "themen": [21, 26, 29], "extra": ["Probeklausur 1", "Fall: Fieber nach Chemotherapie"]},
+  {"fach": "innere", "bis": "2027-01-03", "themen": [12, 15, 16, 28, 30, 31], "extra": ["Fall: Blutige Durchfälle beim jungen Mann"]},
+  {"fach": "innere", "bis": "2027-01-10", "themen": [3, 14, 23, 35, 39, 43], "extra": ["Fall: Ödeme und schäumender Urin", "Fall: Makrohämaturie nach einem Infekt"]},
+  {"fach": "innere", "bis": "2027-01-17", "themen": [6, 13, 25, 37], "extra": ["Fall: Thrombozytensturz unter Heparin", "Fall: Fieber nach Chemotherapie"]},
+  {"fach": "innere", "bis": "2027-01-24", "themen": [20, 24, 34, 44, 45]},
+  {"fach": "innere", "bis": "2027-01-31", "themen": [8, 18, 27, 46], "extra": ["Fall: Knochenschmerzen und Hyperkalzämie"]},
+  {"fach": "innere", "bis": "2027-02-07", "themen": [21, 26, 29], "extra": ["Probeklausur 1"]},
   {"fach": "humgen", "bis": "2026-12-27", "themen": [1, 2, 3, 4]},
   {"fach": "humgen", "bis": "2027-01-03", "themen": [5, 6, 7, 8, 9]},
   {"fach": "humgen", "bis": "2027-01-10", "themen": [14, 10, 19, 17], "extra": ["So: Seminarskript Modul 2"]},
@@ -40,7 +40,7 @@
   {"wann": "Sa 02.–Do 07.01.", "was": "Frauenheilkunde: Testat in der App, 58 Fragen, etwa 5 am Tag, dazu A-Themen"},
   {"wann": "11.–19.01.", "was": "Seminar Humangenetik: je Tag das Skript des nächsten Moduls und seine Themen in der App"},
   {"wann": "Fr 22.–So 31.01.", "was": "Umweltmedizin, 167 Fragen, im zweiten Block · Klausur Mo 08.02."},
-  {"wann": "01.–07.02.", "was": "Puffer: Rest Innere mit Probeklausur 1, ✗ und ☆ in MiBi, Innere, Humangenetik, Umweltmedizin Probeklausur 1"},
+  {"wann": "01.–07.02.", "was": "Puffer: Innere Block 9 mit Probeklausur 1, ✗ und ☆ in MiBi, Innere, Humangenetik, Umweltmedizin Probeklausur 1"},
   {"wann": "ab Mo 08.02.", "was": "nur wiederholen: ✗, ☆ und Probeklausur 2 in der App"}
  ],
  "bisM2": [

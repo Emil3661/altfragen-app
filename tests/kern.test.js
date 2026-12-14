@@ -393,6 +393,16 @@ test('Hunt: Wochenmarken mit Lernstand, erledigte vergangene Wochen fallen weg, 
   assert.deepStrictEqual(g[0].wochen.map(w => [w.bis, w.ueberfaellig, w.erledigt]), [['2026-11-22', true, false], ['2026-12-06', false, false]]);
   assert.deepStrictEqual(g[0].wochen[1].themen.map(t => [t.rang, t.fertig]), [[2, true], [1, false]]);
   assert.deepStrictEqual(g[0].wochen[1].extra, ['Probeklausur 1']);
+  assert.ok(g[0].wochen[1].themen.every(t => t.block === null));
+});
+
+test('Hunt: Fächer mit Blöcken tragen je Thema die Blocküberschrift, unbekannter Block heißt Weitere', () => {
+  const t = (rang, block) => ({ rang, block, stufe: 'A', titel: `T${rang}`, fragen: [] });
+  const d = { name: 'B', klausur: '2027-02-15', plan: 'block-stufe', bloecke: [{ nr: 1, titel: 'Leber' }, { nr: 2, titel: 'Niere' }],
+    themen: [t(1, 1), t(2, 2), t(3, 9)] };
+  const plan = { wochen: [{ fach: 'b', bis: '2026-12-20', themen: [1, 2, 3] }] };
+  const g = K.huntWochen(plan, { b: { daten: d, fortschritt: K.leererFortschritt('b') } }, '2026-12-14');
+  assert.deepStrictEqual(g[0].wochen[0].themen.map(x => x.block), ['Block 1 · Leber', 'Block 2 · Niere', 'Weitere']);
 });
 
 test('Lernwünsche: Zusammenführen je ID, gelöscht gewinnt immer, sonst später, beide Richtungen gleich', () => {

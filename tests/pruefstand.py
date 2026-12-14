@@ -710,6 +710,9 @@ def rundgang(g):
         p.locator('button', has_text=re.compile('^' + knopf)).first.click()
         p.wait_for_selector(warte)
         g.breite_ok(knopf)
+        # Erst nach dem Bildschirmwechsel fotografieren, sonst steht die alte Seite mit im Bild
+        g.warte(1)
+        g.foto(knopf.lower())
         p.click('.kopf .zurueck')
     g.start()
     p.click('.zahnrad')
@@ -1040,7 +1043,10 @@ def main():
         g.fach('Innere Teil 1')
         # Was schon auf Drive stand, zählt nicht: nur die zwei neuen Antworten liegen allein im Gerät
         schon_da = set(g.stand('innere')['versuche'])
-        g.page.click('.karte button.haupt')
+        # Ein Thema ohne Antwort aus der Themenliste, damit beide Fragen neu sind und nach der ersten „Weiter“ kommt.
+        # Das nächste Thema im Plan kann im echten Lernstand schon bis auf eine Frage durch sein
+        g.page.click('button:text-is("Themen")')
+        g.page.locator('.balken').filter(has=g.page.locator('.balken-zahl', has_text=re.compile(r'^0/'))).first.click()
         g.page.locator('section.karte', has_text='3 · Fragen').locator('button.haupt').click()
         for _ in range(2):
             if g.page.locator('.wahl .option').count():
@@ -1056,8 +1062,9 @@ def main():
         nur_lokal = set(g.stand('innere')['versuche']) - schon_da
         pruefe(len(nur_lokal) == 2, f'alte Fassung: {len(nur_lokal)} Versuche statt 2')
         pruefe(not (nur_lokal & fern_versuche('innere')), 'alte Fassung: Antworten trotz Sperre auf Drive')
-        g.page.click('.kopf .zurueck')
-        g.page.click('.kopf .zurueck')
+        # Zurück über Thema und Themenliste zur Startseite
+        for _ in range(3):
+            g.page.click('.kopf .zurueck')
         g.start()
         alt_probe = alte_probe(g)
         g.schliessen()

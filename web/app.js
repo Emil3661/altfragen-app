@@ -6,7 +6,7 @@
   const M = Markdown;
   const D = Drive;
   const BEREICH = 'https://www.googleapis.com/auth/drive.file';
-  const VERSION = '1.24';
+  const VERSION = '1.25';
 
   // ---------- Ablage im Browser (IndexedDB) ----------
   // Schlüssel-Wert-Speicher: konfig, fragen:<fach>, fortschritt:<fach>. Größer als localStorage erlaubt.
@@ -709,15 +709,25 @@
       const k = el('section', { class: 'karte' }, el('h3', { text: `${g.name} · Klausur ${datum(g.klausur)}` }));
       for (const w of g.wochen) {
         k.append(el('p', { class: 'marke' + (w.ueberfaellig ? ' rot' : ''), text: `bis ${datum(w.bis)}` + (w.ueberfaellig ? ' · überfällig' : '') + (w.erledigt ? ' · erledigt' : '') }));
-        const ul = el('ul', { class: 'hunt-liste' });
+        // Fächer mit Blöcken: Wechselt der Block, kommt seine Überschrift und eine neue Liste darunter. Fächer ohne
+        // Blöcke (t.block ist null) bekommen eine Liste ohne Überschrift
+        let ul = null;
+        let block = null;
+        const neueListe = () => { ul = el('ul', { class: 'hunt-liste' }); k.append(ul); };
         for (const t of w.themen) {
+          if (!ul || t.block !== block) {
+            block = t.block;
+            if (block) k.append(el('h4', { class: 'hunt-block', text: block }));
+            neueListe();
+          }
           ul.append(el('li', {}, el('button', {
             class: 'hunt-thema' + (t.fertig ? ' durch' : ''),
             onclick: () => { aktivFach = g.fach; localStorage.setItem('altfragen_fach', g.fach); zeige('thema', { rang: t.rang }); },
           }, el('span', { class: 'hunt-stand', text: t.fertig ? '✓' : `${t.beantwortet}/${t.gesamt}` }), el('span', { text: `${t.rang} · ${t.titel}` }))));
         }
+        // Extras (Fälle, Probeklausur) unter das letzte Thema, bei einer Woche ohne Themen in eine eigene Liste
+        if (w.extra.length && !ul) neueListe();
         for (const x of w.extra) ul.append(el('li', { class: 'hunt-extra' }, eintrag(x)));
-        k.append(ul);
       }
       if (g.hinweis) k.append(el('p', { class: 'unter klein', text: g.hinweis }));
       teile.push(k);
@@ -876,8 +886,7 @@
       if (p.optional && !optional) { optional = true; teile.push(el('h3', { text: 'Stufe C, nur bei Zeit' })); }
       if (!p.optional && d.plan === 'block-stufe' && t.block !== block) {
         block = t.block;
-        const b = d.bloecke.find(x => x.nr === block);
-        teile.push(el('h3', { text: b ? `Block ${b.nr} · ${b.titel}` : 'Weitere' }));
+        teile.push(el('h3', { text: K.blockTitel(d, block) }));
       }
       const st = K.themaStand(t, fa.fortschritt);
       const anteil = st.gesamt ? st.beantwortet / st.gesamt : 0;

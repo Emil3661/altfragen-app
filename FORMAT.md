@@ -28,7 +28,7 @@ Alle im Ordner `Altfragen-App`, angelegt vom Werkzeug `veroeffentlichen.py` übe
 
 ### Hunt: plan.json und hunt.json
 
-- `web/plan.json` liegt im Repo, kommt mit jeder Veröffentlichung und wird nur gelesen: `wochen` (`fach`, `bis` JJJJ-MM-TT, `themen` = Ränge, `extra`), `hinweise` je Fach, `nachholen`, `nachholenHinweis`, `bisFebruar` (`wann`, `was`), `bisM2`, `wuensche`, `routine`. Ein Thema gilt als durch, wenn jede Frage einmal beantwortet ist; vergangene Wochen ohne offenes Thema fallen weg
+- `web/plan.json` liegt im Repo, kommt mit jeder Veröffentlichung und wird nur gelesen: `wochen` (`fach`, `bis` JJJJ-MM-TT, `themen` = Ränge, `extra`), `hinweise` je Fach, `nachholen`, `nachholenHinweis`, `bisFebruar` (`wann`, `was`), `bisM2`, `wuensche`, `routine`. Ein Thema gilt als durch, wenn jede Frage einmal beantwortet ist; vergangene Wochen ohne offenes Thema fallen weg. Bei `plan` `block-stufe` steht über den Themen einer Woche ihr Block („Block n · Titel“)
 - `hunt.json` auf Drive hält die Lernwünsche aus der App: `{"format": 1, "wuensche": {"<id>": {"text": "…", "zeit": "<ISO>", "erstellt": "<ISO>|fehlt", "geloescht": "<ISO>|fehlt"}}}`. Zusammenführen je ID: gelöscht gewinnt immer, sonst die spätere `zeit`. Ein Fehler beim Abgleich der Lernwünsche hält den Abgleich der Fächer nicht auf
 - Ändern nur mit `veroeffentlichen.py wunsch <id> "<text>"`: neue `zeit`, damit die geänderte Fassung beim Abgleich gewinnt, auch gegen ältere Fassungen der App; `erstellt` behält die alte `zeit`, danach sortiert die Liste
 

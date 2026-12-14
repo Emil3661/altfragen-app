@@ -192,6 +192,7 @@ div.uhr { cursor: default; font-size: 15px; }
 .hunt-stand { flex: none; min-width: 3.2em; font-size: 13px; color: var(--leise); font-variant-numeric: tabular-nums; }
 .hunt-thema.durch .hunt-stand { color: var(--gut); font-weight: 700; }
 .hunt-extra { padding: 4px 0 4px calc(3.2em + 10px); color: var(--leise); }
+.hunt-block { margin: 0 0 -6px; font-weight: 650; overflow-wrap: anywhere; }
 .wunsch-zeile { display: flex; gap: 8px; }
 .knopf.plus { width: 50px; flex: none; font-size: 22px; padding: 0; }
 .wunsch { display: flex; align-items: center; gap: 8px; min-height: 40px; }
