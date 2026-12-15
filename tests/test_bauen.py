@@ -346,6 +346,26 @@ class M2(unittest.TestCase):
         self.assertEqual(d['themen'][0]['m2'], {'wert': 5, 'skala': 5, 'quelle': 'AMBOSS-IMPPact',
                                                 'warum': 'Diabetes · Nephropathie', 'kapitel': kapitel})
 
+    def test_amboss_id(self):
+        # Gültige Artikel-ID wandert mit, ohne ID bleibt das Kapitel wie bisher; jede andere Form ist ein Fehler,
+        # auch im Kernfakten-Teil ohne Altfrage
+        rang = str(DATEN['themen'][0]['rang'])
+        kapitel = [{'titel': 'Diabetes', 'wert': 5, 'id': 'OS0I-2'}, {'titel': 'Nephropathie', 'wert': 0},
+                   {'titel': 'Ikterus', 'wert': 0, 'id': 'jS0_z2'}]
+        d, fehler = self.bauen_mit({'themen': {rang: {'wert': 5, 'skala': 5, 'kapitel': kapitel}}})
+        self.assertEqual((fehler, d['themen'][0]['m2']['kapitel']), ([], kapitel))
+        for falsch in ('ab', 'x' * 17, 'a/b/c', 'abc"><x', 'abc def', 'äbc', 'abc\n', 12345, None, ''):
+            with self.subTest(falsch):
+                d, fehler = self.bauen_mit({'themen': {rang: {'wert': 1, 'skala': 5,
+                                                              'kapitel': [{'titel': 'K', 'wert': 1, 'id': falsch}]}}})
+                self.assertTrue(fehler)
+                self.assertNotIn('m2', d['themen'][0])
+        d, fehler = json.loads(json.dumps(DATEN)), []
+        d['ohneAltfrage'] = [{'gruppe': 'G', 'titel': 'A', 'kern': '- x'}]
+        bauen.m2_einbauen('test', d, {'ohneAltfrage': {'A': {'wert': 1, 'skala': 5,
+                                                             'kapitel': [{'titel': 'K', 'wert': 1, 'id': 'a/b'}]}}}, fehler)
+        self.assertTrue(fehler)
+
     def test_formfehler(self):
         rang = str(DATEN['themen'][0]['rang'])
         ohne_richtig = {**self.FALL, 'optionen': [{**o, 'richtig': False} for o in self.FALL['optionen']]}

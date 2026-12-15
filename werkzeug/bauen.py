@@ -572,10 +572,14 @@ def kernfakten_lesen(text, fehler):
 
 # ---------- M2-Gewichtung ----------
 
+# AMBOSS-Artikel-ID: 3–16 Zeichen aus Buchstaben, Ziffern, _ und -; dieselbe Regel prüft die App vor jedem Link
+AMBOSS_ID = re.compile(r'[A-Za-z0-9_-]{3,16}')
+
 def m2_marke(m, ort, fehler):
     """Marke {wert, skala, quelle, warum, kapitel?, kein?} aus einem Eintrag der M2-Datei; passt ein Wert nicht zur
-    Skala: None und ein Eintrag in 'fehler'. 'kapitel' (je AMBOSS-Kapitel Titel und Wert) und 'kein' (Einschätzung
-    „kein M2“) stehen nur, wenn die Quelle sie hat."""
+    Skala: None und ein Eintrag in 'fehler'. 'kapitel' (je AMBOSS-Kapitel Titel, Wert und, falls vorhanden, die
+    Artikel-ID für den Link in der App) und 'kein' (Einschätzung „kein M2“) stehen nur, wenn die Quelle sie hat.
+    Eine ID, die nicht AMBOSS_ID entspricht, ist ein Fehler."""
     skala, wert = m.get('skala'), m.get('wert')
     kapitel = m.get('kapitel')
 
@@ -591,9 +595,17 @@ def m2_marke(m, ort, fehler):
             and 0 <= k['wert'] <= skala for k in kapitel)):
         fehler.append(f'{ort}: Kapitel brauchen Titel und einen Wert bis zur Skala {skala!r}')
         return None
+    # Artikel-ID nur in der Form, aus der die App gefahrlos einen Link baut; fullmatch prüft den ganzen Text
+    falsch = [k['id'] for k in kapitel or [] if 'id' in k
+              and not (isinstance(k['id'], str) and AMBOSS_ID.fullmatch(k['id']))]
+    if falsch:
+        fehler.append(f'{ort}: AMBOSS-ID {falsch[0]!r} hat nicht die Form {AMBOSS_ID.pattern}')
+        return None
     marke = {'wert': wert, 'skala': skala, 'quelle': m.get('quelle', ''), 'warum': m.get('warum', '')}
     if kapitel:
-        marke['kapitel'] = [{'titel': k['titel'], 'wert': k['wert']} for k in kapitel]
+        # {**a, **b} vereinigt zwei Dictionaries; die ID kommt nur hinzu, wenn die Quelle sie hat
+        marke['kapitel'] = [{'titel': k['titel'], 'wert': k['wert'], **({'id': k['id']} if 'id' in k else {})}
+                            for k in kapitel]
     if m.get('kein') is True:
         marke['kein'] = True
     return marke
