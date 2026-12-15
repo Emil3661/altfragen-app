@@ -7,7 +7,8 @@ die Konfiguration mit den neuen IDs. Der alte Ordner heißt danach "Altfragen-Ap
 
 Wiederholbar und abbruchfest: Ein weiterer Lauf findet, was schon im neuen Projekt liegt (Rolle und Fach), legt nichts
 doppelt an und mischt Lernstand und Lernwünsche, die noch über die alte Fassung der App kamen, nach den Regeln der App
-hinein (nachziehen), nie überschreibend. Fragen und Plan, die im neuen Projekt schon liegen, bleiben unverändert.
+hinein (nachziehen), nie überschreibend. Fragen und Plan tragen im neuen Projekt die Marke umzugMd5 (Prüfsumme beim
+Schreiben durch den Umzug): Unverändert folgen sie ihrer Quelle, im neuen Projekt neu veröffentlicht bleiben sie.
 
 Aufruf:
   python umzug.py               Trockenlauf: liest beide Projekte, zeigt, was geschähe, schreibt nichts
@@ -37,6 +38,8 @@ ROLLEN = ("ordner", "config", "hunt", "plan", "fragen", "fortschritt", "lernskri
 UMZIEHEN = ("hunt", "plan", "fragen", "fortschritt")
 # Diese Dateien schreibt die App; liegen sie schon im neuen Projekt, wird der alte Stand hineingemischt
 GEMISCHT = ("hunt", "fortschritt")
+# appProperties-Schlüssel an Fragen und Plan: Prüfsumme, mit der der Umzug die Datei zuletzt geschrieben hat
+MARKE = "umzugMd5"
 LEERER_HUNT = json.dumps({"format": 1, "wuensche": {}}).encode("utf-8")
 
 
@@ -119,7 +122,7 @@ def sichern(wurzel: Path, alt: dict, neu: dict) -> Path:
     Rein: Wurzel (.backup), Bestand alt und neu. Raus: neuer Ordner "Altfragen-App vor Umzug <JJJJ-MM-TT_HHMM>" mit jeder
     alten Datei unter ihrem Drive-Namen, Bytes unverändert, im Unterordner neu die schon geladenen Dateien des neuen
     Projekts, dazu umzug.json mit IDs und Prüfsummen. Ein vorhandener Ordner wird nie angefasst (Zusatz -2, -3 …).
-    Fehler, wenn eine Prüfsumme nicht zu Drive passt, zwei Dateien gleich heißen oder die Platte nicht schreibt."""
+    Fehler, wenn eine Prüfsumme nicht zu Drive passt oder die Platte nicht schreibt."""
     stempel = datetime.now().strftime("%Y-%m-%d_%H%M")
     ziel, n = wurzel / f"Altfragen-App vor Umzug {stempel}", 2
     while ziel.exists():
@@ -135,11 +138,11 @@ def sichern(wurzel: Path, alt: dict, neu: dict) -> Path:
             if e["inhalt"] is not None:
                 if m.get("md5Checksum") and m["md5Checksum"] != md5(e["inhalt"]):
                     raise v.Fehler(f"{m['name']}: geladener Inhalt passt nicht zur Prüfsumme auf Drive")
-                # Zeichen, die Windows in Dateinamen verbietet, werden zu _
+                # Zeichen, die Windows in Dateinamen verbietet, werden zu _; heißen zwei gleich, kommt die ID davor
                 name = "".join("_" if z in '<>:"/\\|?*' else z for z in m["name"])
                 pfad = ordner / name
                 if pfad.exists():
-                    raise v.Fehler(f"Sicherung: zwei Dateien heißen {name}")
+                    pfad = ordner / f"{m['id']} {name}"
                 ordner.mkdir(exist_ok=True)
                 pfad.write_bytes(e["inhalt"])
                 if pfad.read_bytes() != e["inhalt"]:
@@ -239,18 +242,20 @@ def umziehen(alt: v.Zugang, neu: v.Zugang | None, sicherung: Path, plan_quelle: 
                                   "application/json", zugang=neu)["id"]
         zeile(("ordner", "neu"), f"{v.ORDNER_NAME} (neu)", "angelegt" if ausfuehren else "anlegen")
 
-    # Dateien: fehlende anlegen, vorhandene Lernstände und Lernwünsche mischen, vorhandene Fragen und Plan lassen.
-    # ids = neue Datei-ID je (Rolle, Fach), im Trockenlauf mit Platzhalter für noch nicht angelegte
-    ids, erstellt = {}, set()
+    # Dateien: fehlende anlegen, vorhandene Lernstände und Lernwünsche mischen, Fragen und Plan nach der Marke.
+    # ids = neue Datei-ID je (Rolle, Fach), im Trockenlauf mit Platzhalter für noch nicht angelegte;
+    # geschrieben = Fragen und Plan, die dieser Lauf geschrieben hat, sie müssen bei der Prüfung byte-gleich sein
+    ids, geschrieben = {}, set()
     for s in reihe:
         q, da, rolle = quellen[s], n.get(s), s[0]
         if da is None:
             if ausfuehren:
-                neu_meta = v.anlegen(q["name"], q["inhalt"], q["mime"], [ordner_id], q["eigenschaften"], zugang=neu)
+                eigenschaften = q["eigenschaften"] if rolle in GEMISCHT else {**q["eigenschaften"], MARKE: md5(q["inhalt"])}
+                neu_meta = v.anlegen(q["name"], q["inhalt"], q["mime"], [ordner_id], eigenschaften, zugang=neu)
                 if neu_meta.get("md5Checksum") != md5(q["inhalt"]):
                     raise v.Fehler(f"{q['name']}: Prüfsumme nach dem Anlegen weicht ab, Datei {neu_meta['id']} prüfen")
                 ids[s] = neu_meta["id"]
-                erstellt.add(s)
+                geschrieben.add(s)
             else:
                 ids[s] = "<neu>"
             zeile(s, q["name"], "angelegt" if ausfuehren else "anlegen")
@@ -262,15 +267,35 @@ def umziehen(alt: v.Zugang, neu: v.Zugang | None, sicherung: Path, plan_quelle: 
             if enthalten(rolle, ist, alt_stand):
                 zeile(s, q["name"], "vorhanden, nichts nachzuziehen")
                 continue
-            gemischt = mischen(rolle, ist, alt_stand)
             if ausfuehren:
+                # Direkt vor dem Schreiben frisch lesen und neu mischen: Was ein Gerät mit der neuen Fassung seit dem
+                # ersten Lesen hochgeladen hat, wird so nicht überschrieben
+                ist = json_aus(herunterladen(ids[s], neu), f"{neu.name} {q['name']}")
+                gemischt = mischen(rolle, ist, alt_stand)
                 inhalt = json.dumps(gemischt, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-                v.ersetzen(da["meta"]["id"], inhalt, "application/json", zugang=neu)
+                v.ersetzen(ids[s], inhalt, "application/json", zugang=neu)
+            else:
+                gemischt = mischen(rolle, ist, alt_stand)
             plus = anzahl(rolle, gemischt) - anzahl(rolle, ist)
             zeile(s, q["name"], f"{'nachgezogen' if ausfuehren else 'nachziehen'}, +{plus} {einheit(rolle)}")
+            continue
+        # Fragen und Plan: Weicht die Prüfsumme von der Marke ab, wurde die Datei im neuen Projekt neu veröffentlicht
+        # und bleibt. Sonst hat sich die Quelle seit dem Umzug geändert (Veröffentlichung über JARVIS, neue plan.json):
+        # Inhalt und Marke in einem Schritt ersetzen
+        ist_md5 = da["meta"].get("md5Checksum")
+        if ist_md5 == md5(q["inhalt"]):
+            zeile(s, q["name"], "vorhanden, gleich")
+        elif (da["meta"].get("appProperties") or {}).get(MARKE) != ist_md5:
+            zeile(s, q["name"], "vorhanden, im neuen Projekt neuer, bleibt")
         else:
-            gleich = da["meta"].get("md5Checksum") == md5(q["inhalt"])
-            zeile(s, q["name"], "vorhanden, gleich" if gleich else "vorhanden, anders, bleibt")
+            if ausfuehren:
+                url = f"{v.UPLOAD}/files/{ids[s]}?uploadType=multipart&fields=id,md5Checksum"
+                koerper = v.mehrteilig({"appProperties": {MARKE: md5(q["inhalt"])}}, q["inhalt"], q["mime"])
+                neu_meta = v.anfrage("PATCH", url, *koerper, zugang=neu)
+                if neu_meta.get("md5Checksum") != md5(q["inhalt"]):
+                    raise v.Fehler(f"{q['name']}: Prüfsumme nach dem Ersetzen weicht ab, Datei {ids[s]} prüfen")
+                geschrieben.add(s)
+            zeile(s, q["name"], f"Quelle neuer, {'ersetzt' if ausfuehren else 'ersetzen'}")
 
     # Was seit dem Umzug nur im neuen Projekt veröffentlicht wurde, gehört mit in die Konfiguration
     for s, e in n.items():
@@ -303,7 +328,7 @@ def umziehen(alt: v.Zugang, neu: v.Zugang | None, sicherung: Path, plan_quelle: 
     # Prüfen mit dem neuen Zugang; im Trockenlauf nur, wenn schon alles im neuen Projekt liegt
     if neu is not None and konfig_id and "<neu>" not in ids.values():
         soll_faecher = {e["id"] for e in alte_eintraege} | {f for f in fragen if f in v.FAECHER}
-        pruefen(neu, quellen, ids, erstellt, konfig_id, soll_faecher, zeilen)
+        pruefen(neu, quellen, ids, geschrieben, konfig_id, soll_faecher, zeilen)
 
     ausgeben(zeilen)
     fehler = any(z["fehler"] for z in zeilen.values())
@@ -317,12 +342,12 @@ def umziehen(alt: v.Zugang, neu: v.Zugang | None, sicherung: Path, plan_quelle: 
     return 1 if fehler else 0
 
 
-def pruefen(neu: v.Zugang, quellen: dict, ids: dict, erstellt: set, konfig_id: str, soll_faecher: set,
+def pruefen(neu: v.Zugang, quellen: dict, ids: dict, geschrieben: set, konfig_id: str, soll_faecher: set,
             zeilen: dict) -> None:
     """Liest jede umgezogene Datei mit dem neuen Zugang über ihre ID nach und trägt das Ergebnis in zeilen ein.
 
-    Fragen und Plan: Bytes gleich der Quelle. Abweichen darf nur eine Datei, die schon vor diesem Lauf im neuen Projekt
-    lag und dort später ersetzt wurde (modifiedTime nach createdTime), etwa durch veroeffentlichen.py.
+    Fragen und Plan: Bytes gleich der Quelle. Abweichen darf nur eine Datei, die dieser Lauf nicht geschrieben hat und
+    deren Prüfsumme nicht mehr zur Marke passt: Sie wurde im neuen Projekt neu veröffentlicht (veroeffentlichen.py).
     Lernstand und Lernwünsche: Der alte Stand steckt ganz im neuen (enthalten).
     Konfiguration: nennt jedes Fach aus soll_faecher mit den neuen IDs, dazu Hunt und Plan.
     Zuletzt die Suche nach Doppeln je Rolle und Fach. Raus: nichts; eine Abweichung setzt fehler in ihrer Zeile."""
@@ -350,16 +375,15 @@ def pruefen(neu: v.Zugang, quellen: dict, ids: dict, erstellt: set, konfig_id: s
                 setzen(s, f"enthält alle {anzahl(rolle, alt_stand)} alten {einheit(rolle)}")
             else:
                 setzen(s, "alter Stand fehlt teilweise", True)
-        elif s in erstellt:
+        elif s in geschrieben:
             setzen(s, "Bytes weichen ab", True)
         else:
-            m = v.anfrage("GET", f"{v.API}/files/{ids[s]}?fields=createdTime,modifiedTime", zugang=neu)
-            spaeter = kern.zeitpunkt(m.get("modifiedTime")) and kern.zeitpunkt(m.get("createdTime")) \
-                and (kern.zeitpunkt(m["modifiedTime"]) - kern.zeitpunkt(m["createdTime"])).total_seconds() > 2
-            if spaeter:
-                setzen(s, "im neuen Projekt später ersetzt")
+            # Nicht in diesem Lauf geschrieben und anders: in Ordnung nur, wenn im neuen Projekt neu veröffentlicht
+            m = v.anfrage("GET", f"{v.API}/files/{ids[s]}?fields=appProperties", zugang=neu)
+            if (m.get("appProperties") or {}).get(MARKE) != md5(ist):
+                setzen(s, "im neuen Projekt neuer veröffentlicht")
             else:
-                setzen(s, "Bytes weichen ab", True)
+                setzen(s, "Quelle neuer, noch nicht übernommen", True)
 
     # Konfiguration: jedes Fach mit Fragen und Fortschritt aus ids, Hunt und Plan ebenso
     try:

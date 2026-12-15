@@ -200,17 +200,22 @@ def finden(rolle: str, fach: str | None = None, zugang: Zugang | None = None) ->
     return anfrage("GET", url, zugang=zugang).get("files", [])
 
 
-def anlegen(name: str, inhalt: bytes, mime: str, eltern: list[str], eigenschaften: dict,
-            zugang: Zugang | None = None) -> dict:
-    """Neue Datei mit Metadaten und Inhalt in einem Schritt (multipart). Raus: id, name, modifiedTime, md5Checksum."""
+def mehrteilig(meta: dict, inhalt: bytes, mime: str) -> tuple[bytes, str]:
+    """Metadaten und Inhalt als ein Körper (multipart/related) für eine einzige Anfrage. Raus: Körper, Inhaltsart."""
     grenze = uuid.uuid4().hex
-    meta = {"name": name, "mimeType": mime, "parents": eltern, "appProperties": eigenschaften}
     koerper = (
         f"--{grenze}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{json.dumps(meta)}\r\n"
         f"--{grenze}\r\nContent-Type: {mime}\r\n\r\n"
     ).encode() + inhalt + f"\r\n--{grenze}--\r\n".encode()
+    return koerper, f"multipart/related; boundary={grenze}"
+
+
+def anlegen(name: str, inhalt: bytes, mime: str, eltern: list[str], eigenschaften: dict,
+            zugang: Zugang | None = None) -> dict:
+    """Neue Datei mit Metadaten und Inhalt in einem Schritt (multipart). Raus: id, name, modifiedTime, md5Checksum."""
+    meta = {"name": name, "mimeType": mime, "parents": eltern, "appProperties": eigenschaften}
     url = f"{UPLOAD}/files?uploadType=multipart&fields=id,name,modifiedTime,md5Checksum"
-    return anfrage("POST", url, koerper, f"multipart/related; boundary={grenze}", zugang=zugang)
+    return anfrage("POST", url, *mehrteilig(meta, inhalt, mime), zugang=zugang)
 
 
 def ersetzen(datei_id: str, inhalt: bytes, mime: str, zugang: Zugang | None = None) -> dict:
@@ -227,10 +232,14 @@ def einzeln(liste: list[dict], was: str) -> dict | None:
 
 
 def app_ordner() -> str:
-    """ID des App-Ordners, beim ersten Mal anlegen."""
+    """ID des App-Ordners, beim ersten Mal anlegen. Im Projekt Altfragen legt ihn nur umzug.py an: Fehlt er dort, ist
+    der Umzug noch nicht gelaufen, und Fragen von hier stünden ohne Lernstand und ohne ID-Prüfung neben den alten.
+    Deshalb dann Fehler, bevor etwas geschrieben wird."""
     da = einzeln(finden("ordner"), "Ordner")
     if da:
         return da["id"]
+    if aktiver_zugang() is ALTFRAGEN:
+        raise Fehler("Projekt Altfragen hat noch keinen App-Ordner, zuerst 'python werkzeug/umzug.py --ausfuehren'")
     meta = {"name": ORDNER_NAME, "mimeType": "application/vnd.google-apps.folder", "parents": [ORGANISATION],
             "appProperties": {"altfragenApp": "ordner"}}
     neu = anfrage("POST", f"{API}/files?fields=id", json.dumps(meta).encode("utf-8"), "application/json")
@@ -255,19 +264,24 @@ def ids_pruefen(alt: dict, neu: dict) -> list[str]:
 
 
 def lernstand_zu(fach: str, ids: list[str]) -> list[str]:
-    """Die IDs aus ids, zu denen der Fortschritt auf Drive einen nicht gelöschten Versuch oder einen Stern hat."""
+    """Die IDs aus ids, zu denen der Fortschritt auf Drive einen nicht gelöschten Versuch oder einen Stern hat.
+
+    Im Projekt Altfragen zählt auch der Fortschritt, den JARVIS noch sieht: Bis zum letzten Nachziehen (umzug.py)
+    schreiben Geräte mit der alten Fassung dorthin. Ist der alte nicht lesbar, Fehler statt einer Lücke im Schutz."""
     if not ids:
         return []
-    fo = einzeln(finden("fortschritt", fach), f"Fortschritt {fach}")
-    if not fo:
-        return []
-    roh = anfrage("GET", f"{API}/files/{fo['id']}?alt=media")
-    f = roh if isinstance(roh, dict) else (json.loads(roh) if roh.strip() else {})
-    versuche = f.get("versuche") or {}
-    sterne = f.get("sterne") or {}
-    return [i for i in ids
-            if any(not v.get("geloescht") for v in versuche.get(i, []))
-            or (sterne.get(i) or {}).get("wert") is True]
+    belegt = set()
+    for zugang in [aktiver_zugang()] + ([JARVIS] if aktiver_zugang() is ALTFRAGEN else []):
+        fo = einzeln(finden("fortschritt", fach, zugang=zugang), f"Fortschritt {fach} ({zugang.name})")
+        if not fo:
+            continue
+        roh = anfrage("GET", f"{API}/files/{fo['id']}?alt=media", zugang=zugang)
+        f = roh if isinstance(roh, dict) else (json.loads(roh) if roh.strip() else {})
+        versuche = f.get("versuche") or {}
+        sterne = f.get("sterne") or {}
+        belegt |= {i for i in ids if any(not v.get("geloescht") for v in versuche.get(i, []))
+                   or (sterne.get(i) or {}).get("wert") is True}
+    return [i for i in ids if i in belegt]
 
 
 def fragen_veroeffentlichen(faecher: list[str], erzwingen: bool = False) -> None:
@@ -446,13 +460,15 @@ def lernskript_anlegen(fach: str, pfad: str, ordner_id: str) -> None:
     """Lernskript als App-Datei anlegen, Inhalt byte-gleich zur lokalen Datei. Nur einmal je Fach."""
     if finden("lernskript", fach):
         raise Fehler(f"{fach}: Lernskript gibt es schon als App-Datei")
+    # App-Ordner vor dem Anlegen holen, damit ein fehlender (Projekt Altfragen vor dem Umzug) nichts halb anlegt
+    app = app_ordner()
     datei = Path(pfad)
     inhalt = datei.read_bytes()
     neu = anlegen(datei.name, inhalt, "text/markdown", [ordner_id], {"altfragenApp": "lernskript", "fach": fach})
     if neu.get("md5Checksum") != hashlib.md5(inhalt).hexdigest():
         raise Fehler(f"{fach}: Prüfsumme weicht ab, Datei {neu['id']} prüfen")
     print(f"{fach}: Lernskript angelegt {neu['id']}, {len(inhalt)} Bytes, Prüfsumme gleich")
-    konfig_schreiben(app_ordner())
+    konfig_schreiben(app)
 
 
 def liste() -> None:

@@ -64,7 +64,8 @@ class Antwort:
 class Attrappe:
     """Drive mit drive.file für zwei Projekte. Rein: Anfragen wie von veroeffentlichen.anfrage. Raus: Antworten wie
     Drive v3. abbruch_nach = Zahl der Uploads, nach der der nächste mit einem Netzfehler abbricht;
-    verschwinden = Dateinamen, die gleich nach dem Anlegen wieder weg sind."""
+    verschwinden = Dateinamen, die gleich nach dem Anlegen wieder weg sind; nach_lesen = {ID: Funktion}, die einmal
+    nach dem ersten Lesen des Inhalts läuft (ein Gerät schreibt dazwischen)."""
 
     def __init__(self):
         self.dateien = {}
@@ -74,6 +75,7 @@ class Attrappe:
         self.schreibend = 0
         self.abbruch_nach = None
         self.verschwinden = set()
+        self.nach_lesen = {}
 
     # Zeitstempel je Vorgang eine Sekunde später, ISO mit Z wie Drive
     def jetzt(self):
@@ -114,6 +116,16 @@ class Attrappe:
     def fehler(url, code):
         return urllib.error.HTTPError(url, code, 'Fehler', {}, io.BytesIO(b'{"error": {"message": "nicht gefunden"}}'))
 
+    @staticmethod
+    def zerlegen(anfrage):
+        """multipart/related: Metadaten (JSON), dann Inhalt, getrennt durch die Grenze. Raus: (meta, inhalt)."""
+        grenze = anfrage.get_header('Content-type').split('boundary=')[1]
+        koerper = anfrage.data
+        kopf_ende = koerper.index(b'\r\n\r\n') + 4
+        meta_ende = koerper.index(f'\r\n--{grenze}\r\n'.encode())
+        start = koerper.index(b'\r\n\r\n', meta_ende) + 4
+        return json.loads(koerper[kopf_ende:meta_ende]), koerper[start:koerper.rindex(f'\r\n--{grenze}--'.encode())]
+
     def urlopen(self, anfrage, timeout=None):
         """Eine Anfrage beantworten. Das Projekt kommt aus dem Bearer-Schlüssel."""
         projekt = anfrage.get_header('Authorization').removeprefix('Bearer ')
@@ -135,7 +147,10 @@ class Attrappe:
             if not d:
                 raise self.fehler(url, 404)
             if par.get('alt') == 'media':
-                return Antwort(d['inhalt'], d['mimeType'])
+                antwort = Antwort(d['inhalt'], d['mimeType'])
+                if d['id'] in self.nach_lesen:
+                    self.nach_lesen.pop(d['id'])(d)
+                return antwort
             return Antwort(json.dumps(self.meta(d)).encode(), 'application/json')
         if m and methode == 'PATCH':
             d = self.sichtbar(m.group(1), projekt)
@@ -154,25 +169,27 @@ class Attrappe:
             if self.abbruch_nach is not None and self.uploads >= self.abbruch_nach:
                 raise urllib.error.URLError('Verbindung abgebrochen')
             self.uploads += 1
-            grenze = anfrage.get_header('Content-type').split('boundary=')[1]
-            koerper = anfrage.data
-            kopf_ende = koerper.index(b'\r\n\r\n') + 4
-            meta_ende = koerper.index(f'\r\n--{grenze}\r\n'.encode())
-            meta = json.loads(koerper[kopf_ende:meta_ende])
-            start = koerper.index(b'\r\n\r\n', meta_ende) + 4
-            inhalt = koerper[start:koerper.rindex(f'\r\n--{grenze}--'.encode())]
+            meta, inhalt = self.zerlegen(anfrage)
             did = self.ablegen(projekt, meta['name'], inhalt, meta['appProperties'], meta['parents'], meta['mimeType'])
             antwort = self.meta(self.dateien[did])
             if meta['name'] in self.verschwinden:
                 del self.dateien[did]
             return Antwort(json.dumps(antwort).encode(), 'application/json')
-        # Inhalt ersetzen, ID bleibt
+        # Inhalt ersetzen, ID bleibt; multipart setzt dazu appProperties (Schlüssel mit None werden entfernt)
         m = re.fullmatch(r'/upload/drive/v3/files/([^/]+)', pfad)
         if m and methode == 'PATCH':
             d = self.sichtbar(m.group(1), projekt)
             if not d:
                 raise self.fehler(url, 404)
-            d['inhalt'] = anfrage.data
+            if par['uploadType'] == 'multipart':
+                meta, d['inhalt'] = self.zerlegen(anfrage)
+                for k, w in (meta.get('appProperties') or {}).items():
+                    if w is None:
+                        d['appProperties'].pop(k, None)
+                    else:
+                        d['appProperties'][k] = w
+            else:
+                d['inhalt'] = anfrage.data
             d['modifiedTime'] = self.jetzt()
             return Antwort(json.dumps(self.meta(d)).encode(), 'application/json')
         raise AssertionError(f'unerwartete Anfrage {methode} {url}')
@@ -202,7 +219,9 @@ NEU = v.Zugang('Altfragen', lambda: 'neu')
 FAECHER = ('mibi', 'innere')
 
 
-class Umzug(unittest.TestCase):
+class Grundlage(unittest.TestCase):
+    """Attrappe mit altem Projekt wie heute, Sicherung und plan.json in einem Temp-Ordner."""
+
     def setUp(self):
         self.drive = Attrappe()
         tmp = tempfile.TemporaryDirectory()
@@ -248,6 +267,10 @@ class Umzug(unittest.TestCase):
 
     def neue(self):
         return {k: w for k, w in self.drive.dateien.items() if w['projekt'] == 'neu'}
+
+
+class Umzug(Grundlage):
+    """umzug.py: kompletter Lauf, Trockenlauf, Abbruch, Nachziehen, Prüfung."""
 
     def test_kompletter_lauf(self):
         self.assertEqual(self.lauf(), 0, self.ausgabe.getvalue())
@@ -386,7 +409,39 @@ class Umzug(unittest.TestCase):
         neu_fr['modifiedTime'] = self.drive.jetzt()
         self.assertEqual(self.lauf(), 0, self.ausgabe.getvalue())
         self.assertEqual(neu_fr['inhalt'], b'{"fach": "mibi", "themen": []}')
-        self.assertIn('später ersetzt', self.ausgabe.getvalue())
+        self.assertIn('neuer veröffentlicht', self.ausgabe.getvalue())
+
+    def test_quelle_neuer_wird_uebernommen(self):
+        self.assertEqual(self.lauf(), 0)
+        # Nach dem Umzug veröffentlicht ein anderer Checkout noch über JARVIS; die neue Datei ist unverändert
+        [alt_fr] = self.drive.je_rolle('alt', 'fragen', 'innere')
+        alt_fr['inhalt'] = b'{"fach": "innere", "themen": [], "neu": true}'
+        self.assertEqual(self.lauf(ausfuehren=False), 1)
+        self.assertEqual(self.lauf(), 0, self.ausgabe.getvalue())
+        [neu_fr] = self.drive.je_rolle('neu', 'fragen', 'innere')
+        self.assertEqual(neu_fr['inhalt'], alt_fr['inhalt'])
+        self.assertEqual(neu_fr['appProperties'],
+                         {'altfragenApp': 'fragen', 'fach': 'innere',
+                          'umzugMd5': hashlib.md5(alt_fr['inhalt']).hexdigest()})
+        self.assertEqual(self.lauf(), 0, self.ausgabe.getvalue())
+
+    def test_nachziehen_liest_vor_dem_schreiben_frisch(self):
+        self.assertEqual(self.lauf(), 0)
+        [alt_f] = self.drive.je_rolle('alt', 'fortschritt', 'mibi')
+        a = json.loads(alt_f['inhalt'])
+        a['versuche'].setdefault('mibi.3', []).append(versuch('alt-v3', '2026-12-20T09:00:00.000Z', ['C']))
+        alt_f['inhalt'] = roh(a)
+        [neu_f] = self.drive.je_rolle('neu', 'fortschritt', 'mibi')
+
+        # Ein Gerät mit der neuen Fassung lädt hoch, während der Umzug noch die übrigen Dateien bearbeitet
+        def geraet(d):
+            n = json.loads(d['inhalt'])
+            n['versuche'].setdefault('mibi.5', []).append(versuch('geraet-v5', '2026-12-20T11:00:00.000Z', ['E']))
+            d['inhalt'] = roh(n)
+        self.drive.nach_lesen[neu_f['id']] = geraet
+        self.assertEqual(self.lauf(), 0, self.ausgabe.getvalue())
+        ids = {x['id'] for vs in json.loads(neu_f['inhalt'])['versuche'].values() for x in vs}
+        self.assertTrue({'alt-v3', 'geraet-v5'} <= ids, ids)
 
     def test_pruefung_schlaegt_bei_fehlender_datei_an(self):
         self.drive.verschwinden = {'fortschritt-innere.json'}
@@ -401,6 +456,35 @@ class Umzug(unittest.TestCase):
         with self.assertRaises(v.Fehler):
             self.lauf(neu=v.Zugang('Altfragen', lambda: 'alt'))
         self.assertEqual(self.drive.schreibend, 0)
+
+
+class Uebergang(Grundlage):
+    """veroeffentlichen.py mit dem Projekt Altfragen, vor und nach dem Umzug."""
+
+    def setUp(self):
+        super().setUp()
+        client = self.tmp / 'altfragen_client.json'
+        client.write_text('{"installed": {}}', encoding='utf-8')
+        for name, wert in (('ALTFRAGEN_CLIENT', client), ('ALTFRAGEN', NEU), ('JARVIS', ALT)):
+            p = mock.patch.object(v, name, wert)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_vor_dem_umzug_legt_veroeffentlichen_nichts_an(self):
+        with self.assertRaisesRegex(v.Fehler, 'umzug.py'):
+            v.app_ordner()
+        self.assertEqual(self.drive.schreibend, 0)
+
+    def test_schutz_sieht_antworten_im_alten_projekt(self):
+        self.assertEqual(self.lauf(), 0)
+        self.assertEqual(v.lernstand_zu('mibi', ['mibi.9']), [])
+        # Ein Gerät mit der alten Fassung beantwortet mibi.9 nach dem Umzug
+        [alt_f] = self.drive.je_rolle('alt', 'fortschritt', 'mibi')
+        a = json.loads(alt_f['inhalt'])
+        a['versuche']['mibi.9'] = [versuch('alt-v9', '2026-12-20T09:00:00.000Z', ['A'])]
+        alt_f['inhalt'] = roh(a)
+        self.assertEqual(v.lernstand_zu('mibi', ['mibi.9', 'mibi.8']), ['mibi.9'])
+        self.assertEqual(v.app_ordner(), self.drive.je_rolle('neu', 'ordner')[0]['id'])
 
 
 class Zugangswahl(unittest.TestCase):
