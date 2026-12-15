@@ -60,7 +60,8 @@
   let konfig = null;
   const faecher = {};
   const sync = { laeuft: false, nochmal: false, zeit: null, fehler: '', hinweis: '', kurz: '', lesefehler: {}, offen: false, fehlversuche: 0, dauerhaft: false, huntFehler: '' };
-  let einstellungen = { rundeGroesse: 20 };
+  // Einstellungen im Gerät (localStorage): Fragen je Runde aus ✗ und ☆, kompakte Auflösung nach richtiger Antwort
+  let einstellungen = { rundeGroesse: 20, kompakt: false };
   let aktivFach = null;
   // Hunt: Lernplan aus plan.json (nur lesen) und eigene Lernwünsche (im Gerät, abgeglichen mit Drive)
   let plan = null;
@@ -768,14 +769,26 @@
     return el('span', { class: klasse, title: [m2Name(m), m.warum].filter(Boolean).join(' · ') }, ...m2Punkte(m.wert));
   }
 
+  // AMBOSS-Kapitel als kleiner Link in einem neuen Tab; ohne gültige ID (ältere Daten) nur der Name als Text.
+  // noopener: Die neue Seite bekommt keinen Zugriff auf die App; noreferrer: AMBOSS erfährt nicht, woher der Aufruf kommt
+  function ambossLink(k) {
+    const adresse = K.ambossAdresse(k.id);
+    return adresse ? el('a', { class: 'amboss-link', href: adresse, target: '_blank', rel: 'noopener noreferrer', text: k.titel }) : k.titel;
+  }
+  // Kapitel eines Themas mit gültiger AMBOSS-ID, höchster IMPPact zuerst wie in den Daten
+  const ambossKapitel = t => ((t.m2 && t.m2.kapitel) || []).filter(k => K.ambossAdresse(k.id));
+
   // Zeile im Thema und im Blueprint-Klappfeld: Punkte und Name, dazu die AMBOSS-Kapitel (ab zwei je mit eigenen
-  // Punkten) oder bei geschätzten Werten der Grund
+  // Punkten) oder bei geschätzten Werten der Grund. Kapitelnamen mit ID sind Links zum Artikel; bei genau einem
+  // Kapitel steht statt des Grunds (dort derselbe Name) der Link
   function m2Zeile(t) {
     const m = t.m2;
     const teile = [m2Marke(t), ` ${m2Name(m)}`];
     const kapitel = m.kapitel || [];
     if (kapitel.length > 1) {
-      for (const k of kapitel) teile.push(` · ${k.titel} `, el('span', { class: 'm2-marke' + (k.wert ? '' : ' kein') }, ...m2Punkte(k.wert)));
+      for (const k of kapitel) teile.push(' · ', ambossLink(k), ' ', el('span', { class: 'm2-marke' + (k.wert ? '' : ' kein') }, ...m2Punkte(k.wert)));
+    } else if (kapitel.length === 1 && K.ambossAdresse(kapitel[0].id)) {
+      teile.push(' · ', ambossLink(kapitel[0]));
     } else if (m.warum) {
       teile.push(` · ${m2Geschaetzt(m) ? 'geschätzt, ' : ''}${m.warum}`);
     }
@@ -1002,6 +1015,14 @@
     return [kopf(`${t.rang} · ${t.titel}`), kernKarte(t, 'Kern'), statusZeile()];
   }
   const kernKnopf = t => el('button', { class: 'kern-knopf', onclick: () => zeige('kern', { rang: t.rang }), text: 'Kern ›' });
+  // Unter jeder gelösten Frage: „Kern ›“, darunter klein die AMBOSS-Kapitel des Themas als Links. Die Zeile ist vom
+  // Wischen ausgenommen (Klasse amboss, siehe pointerdown), und ein Tipp nach einer Bewegung öffnet keinen Link
+  // (ambossSchutz). flatMap hängt die Listen je Kapitel aneinander: Trenner, dann Link
+  function kernZeile(t) {
+    const kapitel = ambossKapitel(t);
+    return [kernKnopf(t), kapitel.length ? el('p', { class: 'amboss' }, el('span', { class: 'amboss-name', text: 'AMBOSS' }),
+      ...kapitel.flatMap((k, i) => [i ? ' · ' : ' ', ambossLink(k)])) : null];
+  }
 
   function lernskriptId() {
     const fk = konfig && konfig.faecher.find(x => x.id === aktivFach);
@@ -1041,11 +1062,12 @@
       { runde: ma.runde, erledigt: ma.erledigt, gesamt: ma.gesamt, ohneHerkunft: ma.ohneHerkunft });
   }
 
-  // runde = {art, liste, pos, rang, versuch, auswahl, aufgedeckt, samen, mischen, probe, marathon, zumEnde}.
-  // zumEnde: Runde aus dem Ende einer Runde heraus (falsche Fragen ansehen), „Fertig“ führt dorthin zurück
+  // runde = {art, liste, pos, rang, versuch, auswahl, aufgedeckt, samen, gruende, mischen, probe, marathon, zumEnde}.
+  // zumEnde: Runde aus dem Ende einer Runde heraus (falsche Fragen ansehen), „Fertig“ führt dorthin zurück.
+  // gruende: je Frage-ID true, wenn „Alle Gründe“ aufgeklappt ist (nur im Speicher, nicht im Lernstand)
   function neueRunde(art, liste, pos = 0, rang = null, marathon = null) {
     const mischen = art === 'marathon' ? marathon.runde > 1 : art !== 'thema';
-    return { art, liste, pos, rang, versuch: {}, auswahl: {}, aufgedeckt: {}, samen: {}, mischen, probe: null, marathon, zumEnde: false };
+    return { art, liste, pos, rang, versuch: {}, auswahl: {}, aufgedeckt: {}, samen: {}, gruende: {}, mischen, probe: null, marathon, zumEnde: false };
   }
   function rundeStarten(art, liste, pos = 0, rang = null, marathon = null) {
     if (!liste.length) return;
@@ -1212,7 +1234,7 @@
       // In der offenen Probeklausur ohne Lösung und Kern, nur Fähnchen (Probeklausuren enthalten bisher keine)
       if (offen) { teile.push(flaggen(d, id), weiterLeiste(true)); return teile; }
       teile.push(el('div', { class: 'karte' }, el('p', { text: 'Lösung nicht überliefert' }), q.loesung && q.loesung.w ? el('p', { class: 'unter' }, mdZeile(q.loesung.w)) : null));
-      teile.push(kernKnopf(t));
+      teile.push(...kernZeile(t));
       teile.push(weiterLeiste(true));
       return teile;
     }
@@ -1230,7 +1252,11 @@
     if (mehrere && !geloest) teile.push(el('p', { class: 'unter', text: 'Mehrere Antworten richtig' }));
     // Gerade beantwortet: Die Auflösung (grün, falsch, Begründungen) erscheint einmal mit Bewegung
     const neu = frisch === 'antwort:' + id;
-    const liste = el('div', { class: 'wahl' + (neu ? ' frisch' : '') });
+    const liste = el('div', { class: 'wahl' + (neu ? ' frisch' : '') + (runde.gruende[id] ? ' gruende-offen' : '') });
+    // Kompakte Auflösung (Einstellung): Gründe, die nach einer richtigen Antwort eingeklappt bleiben (K.gruendeSichtbar),
+    // Vergleich über normal(). In der Probeklausur gelten alle als sichtbar
+    const sichtbar = new Set(K.gruendeSichtbar(q, probe ? null : v, runde.art, einstellungen.kompakt === true).map(K.normal));
+    let eingeklappt = 0;
     for (const o of opts) {
       let klasse = 'knopf option';
       const gw = gewaehlt.some(x => K.normal(x) === K.normal(o.t));
@@ -1239,17 +1265,24 @@
         else if (gw) klasse += ' daneben';
         else klasse += ' blass';
       } else if (gw) klasse += ' gewaehlt' + (frisch === `wahl:${id}:${K.normal(o.t)}` ? ' frisch' : '');
-      // Nach dem Lösen steht die Begründung direkt unter der Option
+      // Nach dem Lösen steht die Begründung direkt unter der Option; eingeklappte in einer Hülle, die „Alle Gründe“
+      // weich aufzieht
       if (geloest && o.erg) klasse += ' mit-e';
+      let grund = geloest ? grundZeile(q, o) : null;
+      if (grund && !sichtbar.has(K.normal(o.t))) {
+        grund = el('span', { class: 'grund-klapp' }, el('span', { class: 'grund-innen' }, grund));
+        eingeklappt += 1;
+      }
       liste.append(el('button', { class: klasse, disabled: geloest || null, onclick: () => tippen(q, o, mehrere) },
-        el('span', { class: 'opt-text' }, mdZeile(o.t)), geloest ? grundZeile(q, o) : null, geloest && o.erg ? ergMarke() : null));
+        el('span', { class: 'opt-text' }, mdZeile(o.t)), grund, geloest && o.erg ? ergMarke() : null));
     }
     teile.push(liste);
+    if (eingeklappt) teile.push(gruendeKnopf(liste, id));
     if (offen) teile.push(flaggen(d, id));
-    if (!geloest && mehrere && !probe) teile.push(knopf('Prüfen', () => antworten(q, auswahl), 'haupt' + (auswahl.length ? '' : ' aus')));
+    if (!geloest && mehrere && !probe) teile.push(knopf('Prüfen', () => antworten(q, auswahl), 'haupt pruefen' + (auswahl.length ? '' : ' aus')));
     if (geloest) {
       teile.push(...loesung(q, probe ? (auswahl.length ? { wahl: auswahl } : null) : v, neu));
-      teile.push(kernKnopf(t));
+      teile.push(...kernZeile(t));
     }
     teile.push(weiterLeiste(geloest || probe));
     teile.push(statusZeile('leise'));
@@ -1407,7 +1440,7 @@
       q.loesung && q.loesung.w ? el('p', { class: 'unter' }, mdZeile(q.loesung.w)) : null));
     // Unsicher gibt es nicht mehr als Antwort: Dafür steht der Stern oben rechts
     if (probe) {
-      teile.push(kernKnopf(t));
+      teile.push(...kernZeile(t));
     } else if (!v) {
       teile.push(el('div', { class: 'leiste' },
         knopf('Gewusst', () => antworten(q, [], {}), 'gut-knopf'),
@@ -1417,7 +1450,7 @@
       const neu = frisch === 'antwort:' + id;
       teile.push(el('p', { class: 'urteil ' + (falsch ? 'schlecht' : 'gut') + (neu ? ' frisch' : ''), text: falsch ? 'Falsch' : 'Gewusst' }));
       teile.push(...zusatz(q, neu));
-      teile.push(kernKnopf(t));
+      teile.push(...kernZeile(t));
     }
     teile.push(weiterLeiste(probe || !!v));
     return teile;
@@ -1432,6 +1465,19 @@
     return el('span', { class: 'grund' },
       el('span', { class: 'zeichen ' + (trifft ? 'zu' : 'nicht'), text: trifft ? '✓ ' : '✗ ' }),
       o.w ? mdZeile(o.w) : (trifft ? 'trifft zu' : 'trifft nicht zu'));
+  }
+  // „Alle Gründe ▾“ unter den Optionen der kompakten Auflösung: klappt die übrigen Gründe weich auf und wieder zu, ohne
+  // die Frage neu aufzubauen (Klasse gruende-offen an der Liste, Bewegung im Stil). Der Stand gilt je Frage für die
+  // Runde, damit ein Neuaufbau (Stern) ihn nicht zurücksetzt
+  function gruendeKnopf(liste, id) {
+    const offen = () => !!runde.gruende[id];
+    const k = el('button', { class: 'gruende-knopf', 'aria-expanded': String(offen()) }, 'Alle Gründe ', el('span', { class: 'pfeil', text: '▾' }));
+    k.onclick = () => {
+      runde.gruende[id] = !offen();
+      liste.classList.toggle('gruende-offen', offen());
+      k.setAttribute('aria-expanded', String(offen()));
+    };
+    return k;
   }
   // Kleines E unten rechts: Option nicht aus dem Protokoll, ergänzt. Erst nach dem Lösen, sonst verrät es Falsche
   const ergMarke = () => el('span', { class: 'erg-marke', title: 'ergänzt, nicht im Protokoll', 'aria-label': 'ergänzt', text: 'E' });
@@ -1519,7 +1565,7 @@
       if (abgeben) { probeAbgeben(); return; }
       if (letzte) { rundeFertig(); return; }
       frageVor();
-    }, weiterFrei ? 'haupt' : ''));
+    }, 'weiter-knopf' + (weiterFrei ? ' haupt' : '') + (abgeben ? ' abgeben' : '')));
     return leiste;
   }
   // „Fertig“ an der letzten Frage. Ansichten (Lösungen eines Durchgangs, falsche Fragen vom Ende einer Runde) führen
@@ -1555,7 +1601,7 @@
   //   noch schicken könnte, bis zum nächsten Fingerdruck, höchstens 350 ms. Abgebrochene Gesten federn zurück und
   //   sperren nichts
   // Kein Wischen vom Rand aus (RAND px, dort liegt die Zurück-Geste von Android), beim Scrollen (die erste Bewegung
-  // geht eher senkrecht), auf Eingabefeldern, Tabellen und bei markiertem Text
+  // geht eher senkrecht), auf Eingabefeldern, Tabellen, der Zeile mit den AMBOSS-Links und bei markiertem Text
   const RAND = 28;
   let wisch = null;
   let letzterTipp = null;
@@ -1580,7 +1626,7 @@
     if (gleitet) wischAufraeumen();
     const sel = window.getSelection ? String(window.getSelection()) : '';
     const gesperrt = e.clientX < RAND || e.clientX > window.innerWidth - RAND
-      || !!(e.target.closest && e.target.closest('.tabelle, input, select, textarea')) || sel.length > 0;
+      || !!(e.target.closest && e.target.closest('.tabelle, input, select, textarea, .amboss')) || sel.length > 0;
     wisch = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, dx: 0, achse: null, gesperrt, ziel: e.target, spur: [] };
   });
   document.addEventListener('pointermove', e => {
@@ -1638,6 +1684,23 @@
   document.addEventListener('click', e => {
     if (schlucken && performance.now() - schlucken < 350) { e.stopPropagation(); e.preventDefault(); }
     schlucken = 0;
+  }, true);
+
+  // Schutz der AMBOSS-Links: Sie öffnen nur bei einem ruhigen Tipp. Hat sich der Finger oder die gedrückte Maus seit
+  // dem Aufsetzen mehr als 10 px bewegt (Wischen, Scrollen), bleibt der Link zu, sonst öffnete ein Fehltipp beim
+  // Wischen die AMBOSS-App. Alle Zeigerarten, auf jedem Bildschirm. buttons = 0 heißt nichts gedrückt (Maus schwebt).
+  // detail 0 = Klick ohne Zeiger (Enter auf dem Link), der bleibt erlaubt
+  let aufsetzen = null;
+  document.addEventListener('pointerdown', e => {
+    if (e.isPrimary) aufsetzen = { id: e.pointerId, x: e.clientX, y: e.clientY, bewegt: false };
+  }, true);
+  document.addEventListener('pointermove', e => {
+    const a = aufsetzen;
+    if (a && e.pointerId === a.id && e.buttons && Math.hypot(e.clientX - a.x, e.clientY - a.y) > 10) a.bewegt = true;
+  }, true);
+  document.addEventListener('click', e => {
+    const link = e.target.closest && e.target.closest('.amboss-link');
+    if (link && e.detail !== 0 && aufsetzen && aufsetzen.bewegt) { e.preventDefault(); e.stopPropagation(); }
   }, true);
 
   function loslassen(w) {
@@ -1718,6 +1781,47 @@
     document.body.append(s);
     setTimeout(() => s.remove(), 700);
   }
+
+  // ---------- Tastatur am Laptop ----------
+  // In jeder Fragerunde: 1–9 oder a–i wählen die Option an dieser Stelle wie ein Tipp darauf (Mehrfachauswahl an und
+  // ab), Enter und Leertaste prüfen eine Mehrfachauswahl mit Wahl, sonst gehen sie wie → weiter; ← zurück, s Stern,
+  // k Kern. Jede Taste löst denselben Knopf aus wie ein Tipp, deshalb gelten die Regeln der Probeklausur unverändert.
+  // Nichts mit Strg, Alt oder Meta (Kürzel des Browsers), in Eingabefeldern oder auf der verdeckten Frage einer
+  // angehaltenen Probeklausur (aufFrage). „Abgeben“ nur per Klick, damit ein gehaltenes → nicht abgibt; gehalten
+  // wiederholen nur ← und →. Enter und Leertaste auf einem mit Tab gewählten Knopf (:focus-visible) bleiben bei ihm
+  const WAHL_TASTEN = ['123456789', 'abcdefghi'];
+  document.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing || !aufFrage()) return;
+    const fokus = document.activeElement;
+    if (fokus && fokus.closest && fokus.closest('input, select, textarea, [contenteditable]')) return;
+    // Buchstaben ohne Unterschied zwischen groß und klein; Namen wie „Enter“ bleiben
+    const taste = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const pfeil = taste === 'ArrowLeft' || taste === 'ArrowRight';
+    if (e.repeat && !pfeil) return;
+    const bestaetigen = taste === 'Enter' || taste === ' ';
+    if (bestaetigen && fokus && fokus !== document.body && fokus.closest('button, a, summary') && fokus.matches(':focus-visible')) return;
+    const klick = wahl => { const k = app.querySelector(wahl); if (k && !k.disabled) { k.click(); return true; } return false; };
+    const stelle = taste.length === 1 ? Math.max(WAHL_TASTEN[0].indexOf(taste), WAHL_TASTEN[1].indexOf(taste)) : -1;
+    let erledigt = true;
+    if (stelle >= 0) {
+      const k = app.querySelectorAll('.wahl .option')[stelle];
+      if (k && !k.disabled) k.click(); else erledigt = false;
+    } else if (bestaetigen && klick('.knopf.pruefen:not(.aus)')) {
+      // Mehrfachauswahl mit gewählten Optionen geprüft
+    } else if (bestaetigen || taste === 'ArrowRight') {
+      erledigt = klick('.leiste.unten .weiter-knopf:not(.abgeben)');
+    } else if (taste === 'ArrowLeft') {
+      frageZurueck();
+    } else if (taste === 's') {
+      erledigt = klick('.kopf .stern');
+    } else if (taste === 'k') {
+      erledigt = klick('.kern-knopf');
+    } else {
+      erledigt = false;
+    }
+    // Erledigte Tasten tun sonst nichts, die Leertaste scrollt dann etwa nicht
+    if (erledigt) e.preventDefault();
+  });
 
   // Offene Probeklausur verlassen (‹ oder Zurück-Geste): angehalten sichern, der Stand geht nach Drive. Sie erscheint danach nicht von selbst
   // wieder, sondern wartet als „pausiert“ auf der Seite Probeklausur
@@ -1935,13 +2039,27 @@
   }
 
   // ---------- Einstellungen ----------
+  // Einstellungen im Gerät speichern; ohne Speicher (privates Fenster) gelten sie bis zum Schließen
+  function einstellungenSichern() {
+    try { localStorage.setItem('altfragen_einstellungen', JSON.stringify(einstellungen)); } catch (e) { /* nur im Speicher */ }
+  }
   function bildEinstellungen() {
     const teile = [kopf('Einstellungen')];
     const groesse = el('select', { class: 'eingabe', onchange: e => {
       einstellungen.rundeGroesse = Number(e.target.value);
-      localStorage.setItem('altfragen_einstellungen', JSON.stringify(einstellungen));
+      einstellungenSichern();
     } }, ...[10, 20, 30, 50].map(n => el('option', { value: n, selected: n === einstellungen.rundeGroesse || null, text: `${n} Fragen` })));
     teile.push(el('label', { class: 'feld' }, el('span', { text: 'Fragen je Runde aus ✗ und ☆' }), groesse));
+    // Kompakte Auflösung als Schalter (Kästchen mit role switch, im Stil als Schiebeschalter), Standard aus
+    const kompakt = el('input', { type: 'checkbox', role: 'switch', checked: einstellungen.kompakt === true || null, onchange: e => {
+      einstellungen.kompakt = e.target.checked;
+      einstellungenSichern();
+    } });
+    teile.push(el('label', { class: 'schalter' }, el('span', { class: 'schalter-text' },
+      el('span', { text: 'Nach richtiger Antwort nur den Grund der Lösung' }),
+      el('span', { class: 'unter klein0', text: 'Übrige hinter „Alle Gründe“. Bei falscher Antwort, in ✗, ☆ und Probeklausur alle.' })), kompakt));
+    // Tastenhinweis nur mit Maus oder Trackpad (pointer: fine im Stil), am Handy nicht
+    teile.push(el('p', { class: 'unter klein nur-laptop', text: 'Tasten: 1–5 oder A–E wählen, Enter weiter, ← zurück, S Stern, K Kern' }));
     teile.push(el('h3', { text: 'Drive' }));
     teile.push(el('p', { class: 'unter', text: D.gueltig() ? 'Verbunden. Der Zugang gilt eine Stunde und wird danach beim nächsten Tippen von selbst erneuert, Google blendet dafür kurz ein Fenster ein.' : 'Nicht verbunden.' }));
     teile.push(D.gueltig() ? knopf('Jetzt abgleichen', () => abgleich()) : verbindenKnopf('Verbinden', 'knopf'));

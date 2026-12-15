@@ -25,7 +25,8 @@ p { margin: 0; }
 .gut-knopf { background: var(--gut); border-color: var(--gut); color: var(--auf); font-weight: 650; }
 .schlecht-knopf { background: var(--schlecht); border-color: var(--schlecht); color: var(--auf); font-weight: 650; }
 .leiste { display: flex; gap: 9px; }
-.leiste .knopf { flex: 1; min-width: 0; }
+/* Lange Wörter in schmalen Knöpfen („Antwort zurücknehmen“ am Handy) trennen statt über den Rand laufen lassen */
+.leiste .knopf { flex: 1; min-width: 0; -webkit-hyphens: auto; hyphens: auto; }
 .leiste.unten { margin-top: 6px; }
 .segment { display: flex; gap: 6px; }
 .segment .knopf { min-height: 42px; padding: 8px; font-size: 15px; }
@@ -147,6 +148,30 @@ div.uhr { cursor: default; font-size: 15px; }
 .m2-abschnitt + .m2-abschnitt { margin-top: 8px; }
 .m2-abschnitt ul { margin: 2px 0 0; padding-left: 20px; }
 .m2-blass { color: var(--leise); }
+/* AMBOSS-Kapitel als Links: in der Farbe des Texts drumherum, nur fein unterstrichen. Unter einer gelösten Frage
+   eine kleine Zeile dicht unter „Kern ›“; das Polster vergrößert die Tippfläche, ohne die Zeile höher zu machen */
+.amboss-link { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
+.amboss { font-size: 13px; color: var(--leise); margin-top: -12px; padding-left: 2px; line-height: 1.7; overflow-wrap: anywhere; }
+.amboss-name { font-size: 11px; font-weight: 700; letter-spacing: .6px; margin-right: 3px; }
+.amboss .amboss-link { padding: 8px 0; }
+/* Kompakte Auflösung: Eingeklappte Gründe stehen in einer Hülle mit Höhe 0 (Rasterzeile 0fr), „Alle Gründe“ zieht sie
+   auf volle Höhe (1fr); visibility nimmt Eingeklapptes auch aus der Vorlesefunktion */
+.grund-klapp { display: grid; grid-template-rows: 0fr; visibility: hidden; }
+.grund-innen { min-height: 0; overflow: hidden; }
+.gruende-offen .grund-klapp { grid-template-rows: 1fr; visibility: visible; }
+.gruende-knopf { font: inherit; font-size: 14px; align-self: flex-start; min-height: 40px; margin: -6px 0 -4px; padding: 0 2px; border: 0; background: transparent; color: var(--leise); cursor: pointer; touch-action: manipulation; }
+.gruende-knopf .pfeil { display: inline-block; }
+.gruende-knopf[aria-expanded="true"] .pfeil { transform: rotate(180deg); }
+/* Schalter in den Einstellungen: Text links, rechts ein Schiebeschalter (Kästchen ohne eigenes Aussehen) */
+.schalter { display: flex; align-items: center; gap: 14px; font-size: 15px; cursor: pointer; }
+.schalter-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.schalter input { -webkit-appearance: none; appearance: none; flex: none; position: relative; width: 48px; height: 28px; margin: 0; border-radius: 99px; background: var(--linie); cursor: pointer; }
+.schalter input::before { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--leise); }
+.schalter input:checked { background: var(--akzent); }
+.schalter input:checked::before { transform: translateX(20px); background: var(--text); }
+/* Tastenhinweis nur mit Maus oder Trackpad */
+.nur-laptop { display: none; }
+@media (pointer: fine) { .nur-laptop { display: block; } }
 /* Kernfakten ohne Altfrage am Ende der Themenliste: Abstand zur Liste, Klappfelder mit Trennlinie */
 .abschnitt { margin-top: 18px; }
 .kernfakt { border-bottom: 1px solid var(--linie); }
@@ -249,6 +274,8 @@ html, body { overflow-x: clip; }
 @media (hover: hover) and (pointer: fine) {
   .knopf:not(:disabled):not(.haupt):not(.gut-knopf):not(.schlecht-knopf):hover, .balken:hover, .hunt-knopf:hover { border-color: #3a444d; }
   .haupt:not(:disabled):hover { filter: brightness(1.08); }
+  .amboss-link:hover { text-decoration-color: currentColor; }
+  .gruende-knopf:hover { color: var(--text); }
 }
 @media (prefers-reduced-motion: no-preference) {
   /* Drücken: gibt nach wie eine echte Taste, federt beim Loslassen zurück */
@@ -286,6 +313,13 @@ html, body { overflow-x: clip; }
   .kreis.frisch .kreis-mitte { animation: auftauchen 400ms ease-out 300ms both; }
   /* Doppeltipp: Stern ploppt auf und verfliegt */
   .stern-blitz { animation: blitz 650ms cubic-bezier(.2, .8, .2, 1) forwards; }
+  /* „Alle Gründe“ zieht weich auf wie die Klappfelder; beim Zuklappen verschwindet der Inhalt erst am Ende */
+  .grund-klapp { transition: grid-template-rows 260ms cubic-bezier(.2, .8, .2, 1), visibility 0s 260ms; }
+  .gruende-offen .grund-klapp { transition: grid-template-rows 260ms cubic-bezier(.2, .8, .2, 1), visibility 0s; }
+  .gruende-knopf .pfeil { transition: transform 260ms cubic-bezier(.2, .8, .2, 1); }
+  .schalter input, .schalter input::before { transition: background-color 180ms ease, transform 180ms cubic-bezier(.2, .8, .2, 1); }
+  .amboss-link { transition: opacity 160ms ease; }
+  .amboss-link:active { opacity: .6; transition-duration: 60ms; }
 }
 @keyframes rein-vor { from { opacity: 0; transform: translateX(18px); } }
 @keyframes rein-zurueck { from { opacity: 0; transform: translateX(-18px); } }
