@@ -403,5 +403,78 @@ class M2(unittest.TestCase):
                 self.assertTrue(fehler)
 
 
+class Vorlesung(unittest.TestCase):
+    # Gültige Quelle zu den Themen 1 und 2 der Vektoren: Thema 2 steht in keiner Vorlesung
+    QUELLE = {'fach': 'test', 'urteil': ' Zeile eins \r\n\nZeile zwei ',
+              'vorlesungen': [{'titel': 'Obst', 'themen': [1], 'abdeckung': 'viel', 'neu': [' Kiwi ', 'x' * 199]},
+                              {'titel': 'Leer', 'themen': [], 'abdeckung': 'kaum', 'neu': []}],
+              'nurAltfragen': [{'rang': 2, 'titel': 'Zwei'}]}
+
+    def bauen_mit(self, quelle):
+        d, fehler = json.loads(json.dumps(DATEN)), []
+        bauen.vorlesung_einbauen('test', d, quelle, fehler)
+        return d, fehler
+
+    def test_einbau(self):
+        # Nur bekannte Felder, Leerraum außen und leere Zeilen weg, nur in Altfragen als Ränge; Themen und Fragen
+        # unberührt
+        d, fehler = self.bauen_mit({**self.QUELLE, 'extra': 1})
+        self.assertEqual(fehler, [])
+        self.assertEqual(d['vorlesung'], {
+            'urteil': 'Zeile eins\nZeile zwei',
+            'vorlesungen': [{'titel': 'Obst', 'themen': [1], 'abdeckung': 'viel', 'neu': ['Kiwi', 'x' * 199]},
+                            {'titel': 'Leer', 'themen': [], 'abdeckung': 'kaum', 'neu': []}],
+            'nurAltfragen': [2]})
+        # {k: v for ...} = alle Felder außer vorlesung
+        self.assertEqual({k: v for k, v in d.items() if k != 'vorlesung'}, DATEN)
+        # Jedes Thema in einer Vorlesung: nur in Altfragen leer; Reihenfolge der Ränge bleibt
+        d, fehler = self.bauen_mit({**self.QUELLE, 'nurAltfragen': [],
+                                    'vorlesungen': [{**self.QUELLE['vorlesungen'][0], 'themen': [2, 1]}]})
+        self.assertEqual((fehler, d['vorlesung']['nurAltfragen'], d['vorlesung']['vorlesungen'][0]['themen']),
+                         ([], [], [2, 1]))
+
+    def test_formfehler(self):
+        # Je Fall eine Abweichung von der gültigen Quelle; jeder ist ein Fehler, und es entsteht kein Feld
+        def mit(**vl):
+            return {**self.QUELLE, 'vorlesungen': [{**self.QUELLE['vorlesungen'][0], **vl}]}
+        faelle = {
+            'anderes Fach': {**self.QUELLE, 'fach': 'innere'},
+            'ohne Urteil': {k: v for k, v in self.QUELLE.items() if k != 'urteil'},
+            'leeres Urteil': {**self.QUELLE, 'urteil': ' '},
+            'vorlesungen keine Liste': {**self.QUELLE, 'vorlesungen': {'titel': 'Obst'}},
+            'Vorlesung ohne Titel': mit(titel=' '),
+            'Abdeckung unbekannt': mit(abdeckung='mittel'),
+            'Abdeckung fehlt': mit(abdeckung=None),
+            'Rang ohne Thema': mit(themen=[1, 99]),
+            'Rang als Text': mit(themen=['1']),
+            'Rang als bool': mit(themen=[True]),
+            'Rang doppelt': mit(themen=[1, 1]),
+            'themen keine Liste': mit(themen=1),
+            'neu keine Liste': mit(neu='Kiwi'),
+            'leerer Stichpunkt': mit(neu=['Kiwi', ' ']),
+            'Stichpunkt kein Text': mit(neu=[3]),
+            'Stichpunkt 200 Zeichen': mit(neu=['x' * 200]),
+            'nurAltfragen keine Liste': {**self.QUELLE, 'nurAltfragen': 2},
+            'nur Altfragen ohne Thema': {**self.QUELLE, 'nurAltfragen': [{'rang': 99, 'titel': 'X'}]},
+            'nur Altfragen ohne Rang': {**self.QUELLE, 'nurAltfragen': [{'titel': 'Zwei'}]},
+            'nur Altfragen fehlt ein Thema': {**self.QUELLE, 'nurAltfragen': []},
+            'nur Altfragen, aber in Vorlesung': {**self.QUELLE, 'nurAltfragen': [{'rang': 1}, {'rang': 2}]},
+            'nur Altfragen doppelt': {**self.QUELLE, 'nurAltfragen': [{'rang': 2}, {'rang': 2}]},
+            'kein Objekt': [self.QUELLE],
+        }
+        for name, quelle in faelle.items():
+            with self.subTest(name):
+                d, fehler = self.bauen_mit(quelle)
+                self.assertTrue(fehler)
+                self.assertNotIn('vorlesung', d)
+
+    def test_fremde_fehler_halten_nicht_auf(self):
+        # Fehler aus anderen Teilen des Baus stehen schon in der Liste: Die Vorlesung zählt nur ihre eigenen
+        d, fehler = json.loads(json.dumps(DATEN)), ['M2 Thema 9: kein Thema mit diesem Rang']
+        bauen.vorlesung_einbauen('test', d, self.QUELLE, fehler)
+        self.assertEqual(len(fehler), 1)
+        self.assertIn('vorlesung', d)
+
+
 if __name__ == '__main__':
     unittest.main()

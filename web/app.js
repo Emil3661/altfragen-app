@@ -869,6 +869,65 @@
     return teile;
   }
 
+  // ---------- Bildschirm: Vorlesung gegen Altfragen ----------
+  // Abgleich der Vorlesungsfolien des Semesters mit den Themen (Feld vorlesung der Fragendatei), nur zum Lesen: oben
+  // das Urteil, dann die Themen, die keine Vorlesung behandelt, dann je Vorlesung ein Klappfeld mit Abdeckung, ihren
+  // Themen und dem, was nur die Vorlesung bringt. Berührt weder Fortschritt noch Plan, Ringe oder Hunt.
+  // Welche Klappfelder offen sind, steht im Eintrag des Stapels (param.offen): Nach einem Thema und zurück sind sie
+  // wieder offen, und die gemerkte Höhe passt
+  function bildVorlesung(param) {
+    const fa = fach();
+    const v = fa.daten.vorlesung;
+    if (!v) return bildStart();
+    const offen = new Set(param.offen || []);
+    const thema = r => fa.ix.themen.get(r);
+    // Daten, die nicht durch bauen.py liefen, sollen die Seite nicht abbrechen: Listen nur, wenn es Listen sind,
+    // Einträge nur als Objekt bzw. Text, Ränge nur, wenn es das Thema im Fach gibt
+    const reihe = x => (Array.isArray(x) ? x : []);
+    const teile = [kopf(fa.daten.name + ': Vorlesung')];
+    // Urteil: eine Zeile je Absatz, klein und grau; /\S/ = mindestens ein Zeichen, das kein Leerraum ist
+    teile.push(el('div', { class: 'vl-urteil' }, ...String(v.urteil || '').split('\n').filter(z => /\S/.test(z))
+      .map(z => el('p', { class: 'unter klein0', text: z }))));
+
+    // Themen ohne Vorlesung als Tabelle wie im Ranking: Rang, Titel zum Antippen, M2-Punkte
+    const nur = reihe(v.nurAltfragen).map(r => thema(r)).filter(Boolean);
+    teile.push(el('h3', { class: 'abschnitt', text: `Nur in Altfragen · ${nur.length}` }));
+    if (nur.length) {
+      teile.push(el('div', { class: 'tabelle-rang' }, el('table', { class: 'rang' }, el('tbody', {}, ...nur.map(t => el('tr', {},
+        el('td', { class: 'nr', text: String(t.rang) }),
+        el('td', { class: 't' }, el('button', { class: 'thema-knopf', onclick: () => zeige('thema', { rang: t.rang }), text: t.titel }), m2Marke(t))))))));
+    } else {
+      teile.push(el('p', { class: 'unter klein0', text: 'Jedes Thema kommt in einer Vorlesung vor.' }));
+    }
+
+    // Je Vorlesung ein Klappfeld. Im Kopf Titel und rechts die Abdeckung (wie viel der Vorlesung die Altfragen abdecken;
+    // steht vorn, damit sie rechts in der ersten Zeile sitzt), darunter die Ränge ihrer Themen als kleine Knöpfe.
+    // preventDefault: Ein Tipp auf einen Rang öffnet nur das Thema und klappt das Feld nicht nebenbei auf oder zu
+    const liste = reihe(v.vorlesungen).filter(x => x && typeof x === 'object');
+    teile.push(el('h3', { class: 'abschnitt', text: `Vorlesungen · ${liste.length}` }),
+      el('p', { class: 'unter klein0', text: 'Rechts: wie viel davon die Altfragen abdecken. Aufgeklappt: was nur die Vorlesung bringt.' }));
+    liste.forEach((x, i) => {
+      const raenge = reihe(x.themen).filter(r => thema(r));
+      const neu = reihe(x.neu).filter(s => typeof s === 'string');
+      // toggle meldet Auf- und Zuklappen; [...offen] macht aus der Menge eine Liste für den Eintrag im Stapel
+      teile.push(el('details', {
+        class: 'mehr kernfakt vl', open: offen.has(i),
+        ontoggle: e => { if (e.currentTarget.open) offen.add(i); else offen.delete(i); param.offen = [...offen]; },
+      },
+      el('summary', {},
+        el('span', { class: 'vl-abdeckung ' + x.abdeckung, text: x.abdeckung }),
+        el('span', { class: 'vl-titel', text: String(x.titel || '') }),
+        raenge.length ? el('span', { class: 'vl-themen' }, ...raenge.map(r => el('button', {
+          class: 'vl-rang', title: thema(r).titel, 'aria-label': `Thema ${r}: ${thema(r).titel}`, text: String(r),
+          onclick: e => { e.preventDefault(); zeige('thema', { rang: r }); },
+        }))) : null),
+      neu.length ? el('ul', { class: 'vl-neu' }, ...neu.map(s => el('li', {}, mdZeile(s))))
+        : el('p', { class: 'unter klein0', text: 'Nichts, was die Altfragen nicht schon abdecken.' })));
+    });
+    teile.push(statusZeile());
+    return teile;
+  }
+
   // Zwei Knöpfe mit Zahl: ✗ = Fragen, die je falsch waren, ☆ = Fragen mit Stern. Antippen startet eine Runde mit den
   // ersten Einträgen der Sammlung, höchstens so vielen wie eingestellt; bei 0 bleibt der Knopf blass und tut nichts
   // Mit Thema t: die ganze Sammlung des Themas in dessen Reihenfolge (themaRunde)
@@ -920,6 +979,8 @@
     }
     teile.push(m2Legende([...d.themen, ...(d.ohneAltfrage || [])]));
     teile.push(...ohneAltfrage(d));
+    // Ganz unten und leise: Vorlesung gegen Altfragen, nur wenn die Fragendatei den Abgleich enthält
+    if (d.vorlesung) teile.push(el('button', { class: 'vorlesung-knopf', onclick: () => zeige('vorlesung'), text: 'Vorlesung ›' }));
     teile.push(statusZeile());
     return teile;
   }
@@ -2100,6 +2161,7 @@
   const BILDER = {
     start: bildStart, themen: bildThemen, thema: bildThema, frage: bildFrage, 'runde-ende': bildRundeEnde,
     'probe-wahl': bildProbeWahl, kern: bildKern, einstellungen: bildEinstellungen, faecher: bildFaecher, ranking: bildRanking, hunt: bildHunt,
+    vorlesung: bildVorlesung,
   };
 
   // ---------- Start ----------

@@ -202,6 +202,18 @@ div.uhr { cursor: default; font-size: 15px; }
 .haken { width: 44px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer; display: flex; align-items: center; justify-content: center; touch-action: manipulation; }
 .kasten { width: 22px; height: 22px; border-radius: 6px; border: 2px solid var(--leise); color: var(--auf); font-size: 14px; font-weight: 800; line-height: 18px; text-align: center; }
 .haken.an .kasten { background: var(--gut); border-color: var(--gut); }
+/* Vorlesung gegen Altfragen: leiser Knopf am Ende der Themenliste. Im Bildschirm je Vorlesung ein Klappfeld, im Kopf
+   der Titel und rechts in der ersten Zeile die Abdeckung (float, „kaum“ hervorgehoben), darunter die Ränge ihrer
+   Themen als kleine Knöpfe; clear schiebt sie unter die Abdeckung */
+.vorlesung-knopf { font: inherit; font-size: 15px; align-self: flex-start; min-height: 44px; margin-top: 6px; padding: 0 2px; border: 0; background: transparent; color: var(--leise); cursor: pointer; touch-action: manipulation; }
+.vl-urteil { display: flex; flex-direction: column; gap: 4px; }
+.vl summary { color: var(--text); }
+.vl-abdeckung { float: right; margin-left: 12px; font-size: 13px; line-height: 23px; color: var(--leise); }
+.vl-abdeckung.kaum { color: var(--text); font-weight: 650; }
+.vl-themen { clear: both; display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+.vl-rang { font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; min-width: 40px; min-height: 36px; padding: 0 9px; border-radius: 9px; border: 1px solid var(--linie); background: transparent; color: var(--leise); cursor: pointer; touch-action: manipulation; }
+.vl-neu { margin: 0 0 10px; padding-left: 20px; font-size: 15px; }
+.vl-neu li { margin: 3px 0; }
 /* Kopf der Startseite: Fachname links, Zahnrad der Einstellungen rechts; großes Feld für die Themen */
 .startkopf { display: flex; align-items: center; gap: 8px; }
 .startkopf .fachwahl, .startkopf h1 { flex: 1; min-width: 0; }
@@ -276,6 +288,8 @@ html, body { overflow-x: clip; }
   .haupt:not(:disabled):hover { filter: brightness(1.08); }
   .amboss-link:hover { text-decoration-color: currentColor; }
   .gruende-knopf:hover { color: var(--text); }
+  .vl-rang:hover { border-color: #3a444d; color: var(--text); }
+  .vorlesung-knopf:hover { color: var(--text); }
 }
 @media (prefers-reduced-motion: no-preference) {
   /* Drücken: gibt nach wie eine echte Taste, federt beim Loslassen zurück */
@@ -285,6 +299,10 @@ html, body { overflow-x: clip; }
   .zurueck, .zahnrad, .stern, .haken, .weg, .thema-knopf, .hunt-thema, .verweis { transition: transform 160ms cubic-bezier(.2, .8, .2, 1), opacity 160ms ease; }
   .zurueck:active, .zahnrad:active, .stern:active, .haken:active, .weg:active { transform: scale(.86); opacity: .7; transition-duration: 60ms; }
   .thema-knopf:active, .hunt-thema:active, .verweis:active { opacity: .6; transition-duration: 60ms; }
+  /* Ränge und der Knopf „Vorlesung ›“ geben beim Drücken nach wie die übrigen kleinen Knöpfe */
+  .vl-rang, .vorlesung-knopf { transition: transform 160ms cubic-bezier(.2, .8, .2, 1), opacity 160ms ease, color 180ms ease, border-color 180ms ease; }
+  .vl-rang:active { transform: scale(.9); opacity: .7; transition-duration: 60ms; }
+  .vorlesung-knopf:active { opacity: .6; transition-duration: 60ms; }
 
   /* Bildschirmwechsel: vorwärts von rechts, zurück von links, beim Start nur einblenden */
   #app.rein-vor { animation: rein-vor 280ms cubic-bezier(.22, 1, .36, 1); }

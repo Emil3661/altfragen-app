@@ -4,7 +4,8 @@ Rein: <QUELLE>/src/<fach>/index.json, out/<fach>/NN.txt, ergaenzt/<fach>/NN.txt 
       bei Fächern mit eigenem Fachordner dessen src/index.json, out/NN.txt, ergaenzt/NN.txt,
       <QUELLE>/erklaert/<fach>/NN.txt (ausgebaute Erklärungen, optional),
       das Lernskript und die beiden Probeklausuren des Fachs (nur gelesen),
-      optional Kernfakten ohne Altfrage und die M2-Datei des Fachs (Einträge kernfakten und m2 in faecher.py).
+      optional Kernfakten ohne Altfrage, die M2-Datei und den Vorlesungsabgleich des Fachs (Einträge kernfakten, m2
+      und vorlesung in faecher.py).
 Raus: build/fragen-<fach>.json nach FORMAT.md. Weicht das Gebaute vom Lernskript oder einer Probeklausur ab,
       wird die Liste der Abweichungen ausgegeben, nichts geschrieben und mit Code 1 beendet.
 Die Aufbereitung (Reihenfolge, Nummerierung, Mischen der Optionen) folgt render.py der Quelle.
@@ -698,6 +699,93 @@ def blueprint_verteilen(daten, fehler):
         daten.pop('ohneAltfrage', None)
 
 
+# ---------- Vorlesung gegen Altfragen ----------
+
+ABDECKUNG = ('viel', 'teils', 'kaum')
+# Längster erlaubter Neu-Stichpunkt in Zeichen; Längeres ist kein Stichpunkt mehr
+STICHPUNKT_MAX = 199
+
+
+def vorlesung_einbauen(fach, daten, quelle, fehler):
+    """Abgleich der Vorlesungsfolien gegen die Themen als 'vorlesung' an die Fragendaten hängen, nur fehlerfrei.
+
+    Rein: Fragendaten und die Quelle {"fach", "urteil", "vorlesungen": [{"titel", "themen": [Rang], "abdeckung",
+    "neu": [Stichpunkt]}], "nurAltfragen": [{"rang", "titel"}]}, Aufbau in FORMAT.md. Raus: nichts, ändert daten:
+    'vorlesung' = {"urteil", "vorlesungen", "nurAltfragen": [Rang]}, nur diese Felder; den Titel der Themen nur in
+    Altfragen nimmt die App aus dem Thema. In 'fehler' landen: falsches Fach, falscher Typ, Abdeckung außerhalb von
+    ABDECKUNG, Rang ohne Thema oder doppelt, leere oder zu lange Stichpunkte und eine Liste nur in Altfragen, die nicht
+    genau die Themen ohne Vorlesung nennt.
+    """
+    vorher = len(fehler)
+    raenge = {t['rang'] for t in daten['themen']}
+
+    # Text mit mindestens einem Zeichen außer Leerraum
+    def text(x):
+        return isinstance(x, str) and bool(x.strip())
+
+    # Rang als ganze Zahl eines Themas im Fach; bool ist in Python auch int, deshalb eigens ausgeschlossen
+    def rang_ok(r):
+        return isinstance(r, int) and not isinstance(r, bool) and r in raenge
+
+    if not isinstance(quelle, dict):
+        fehler.append('Vorlesung: Datei ist kein Objekt')
+        return
+    if quelle.get('fach') != fach:
+        fehler.append(f'Vorlesung: Fach {quelle.get("fach")!r} statt {fach!r}')
+    if not text(quelle.get('urteil')):
+        fehler.append('Vorlesung: Urteil fehlt oder ist leer')
+    vorlesungen = quelle.get('vorlesungen')
+    if not isinstance(vorlesungen, list):
+        fehler.append('Vorlesung: vorlesungen ist keine Liste')
+        vorlesungen = []
+    for i, v in enumerate(vorlesungen, start=1):
+        ort = f'Vorlesung {i}'
+        if not isinstance(v, dict) or not text(v.get('titel')):
+            fehler.append(f'{ort}: kein Objekt mit Titel')
+            continue
+        ort = f'Vorlesung {v["titel"]!r}'
+        if v.get('abdeckung') not in ABDECKUNG:
+            fehler.append(f'{ort}: Abdeckung {v.get("abdeckung")!r} nicht in {ABDECKUNG}')
+        themen, neu = v.get('themen'), v.get('neu')
+        if not isinstance(themen, list):
+            fehler.append(f'{ort}: themen ist keine Liste')
+        else:
+            # [r for r in ...] = alle Ränge, die kein Thema des Fachs sind; set() zählt jeden Rang nur einmal
+            falsch = [r for r in themen if not rang_ok(r)]
+            if falsch:
+                fehler.append(f'{ort}: kein Thema mit Rang {falsch}')
+            elif len(set(themen)) != len(themen):
+                fehler.append(f'{ort}: Rang doppelt in {themen}')
+        if not isinstance(neu, list):
+            fehler.append(f'{ort}: neu ist keine Liste')
+        else:
+            for s in neu:
+                if not text(s) or len(s.strip()) > STICHPUNKT_MAX:
+                    fehler.append(f'{ort}: Stichpunkt leer oder über {STICHPUNKT_MAX} Zeichen: {s!r}')
+    nur = quelle.get('nurAltfragen')
+    if not isinstance(nur, list):
+        fehler.append('Vorlesung: nurAltfragen ist keine Liste')
+        nur = []
+    for e in nur:
+        if not isinstance(e, dict) or not rang_ok(e.get('rang')):
+            fehler.append(f'Vorlesung, nur in Altfragen: {e!r} braucht den Rang eines Themas')
+    if len(fehler) > vorher:
+        return
+    # Nur in Altfragen heißt: in keiner Vorlesung. Die Liste muss genau diese Themen nennen, jedes einmal, sonst
+    # stünde ein Thema dort und zugleich bei einer Vorlesung oder fehlte. {.. for ..} = Menge, a - b = in a, nicht in b
+    nur_raenge = [e['rang'] for e in nur]
+    ohne = raenge - {r for v in vorlesungen for r in v['themen']}
+    if sorted(nur_raenge) != sorted(ohne):
+        fehler.append(f'Vorlesung: nur in Altfragen {sorted(nur_raenge)}, ohne Vorlesung sind {sorted(ohne)}')
+        return
+    # Übernommen werden nur die bekannten Felder; Leerraum außen und leere Zeilen im Urteil fallen weg
+    daten['vorlesung'] = {
+        'urteil': '\n'.join(z.strip() for z in quelle['urteil'].splitlines() if z.strip()),
+        'vorlesungen': [{'titel': v['titel'].strip(), 'themen': v['themen'], 'abdeckung': v['abdeckung'],
+                         'neu': [s.strip() for s in v['neu']]} for v in vorlesungen],
+        'nurAltfragen': nur_raenge}
+
+
 # ---------- Ablauf ----------
 
 def lesen(pfad):
@@ -760,6 +848,15 @@ def main(argv):
     # Zugeordnete Kernfakten in ihr Thema, erst jetzt, damit die M2-Marke über den Titel schon dran ist
     blueprint_verteilen(daten, fehler)
 
+    # Vorlesung gegen Altfragen, nur wenn das Fach eine Datei dafür nennt; eigener Teil der Daten ohne Einfluss auf
+    # Plan und Lernstand. utf-8-sig liest Dateien mit und ohne Byte-Order-Mark
+    if cfg.get('vorlesung'):
+        if os.path.exists(cfg['vorlesung']):
+            with open(cfg['vorlesung'], encoding='utf-8-sig') as d:
+                vorlesung_einbauen(fach, daten, json.load(d), fehler)
+        else:
+            fehler.append(f'Vorlesungsdatei fehlt: {cfg["vorlesung"]}')
+
     if fehler:
         print(f'{len(fehler)} Abweichungen, nichts geschrieben:')
         for f in fehler:
@@ -790,6 +887,12 @@ def main(argv):
         print(f'M2: {len(m2)} Themen mit Marke, {sum(1 for t in m2 if "m2kern" in t)} mit Klappfeld, '
               f'{sum(1 for q in alle if q.get("m2fall"))} eigene Fälle, '
               f'{sum(1 for t in daten.get("ohneAltfrage", []) if "m2" in t)} ohne Altfrage mit Marke')
+    if 'vorlesung' in daten:
+        vl = daten['vorlesung']['vorlesungen']
+        # Zahl je Abdeckung in der Reihenfolge viel, teils, kaum
+        je = ', '.join(f'{sum(1 for v in vl if v["abdeckung"] == a)} {a}' for a in ABDECKUNG)
+        nur = ', '.join(str(r) for r in daten['vorlesung']['nurAltfragen']) or 'keins'
+        print(f'Vorlesung: {len(vl)} Vorlesungen ({je}), Themen nur in Altfragen: {nur}')
     print(f'geschrieben: {ziel}')
     return 0
 
