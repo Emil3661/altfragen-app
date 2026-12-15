@@ -13,6 +13,8 @@ Ablauf:
    Handys sehen und das Handy danach die des Laptops. Konsolenfehler und HTTP-Fehler zählen als Fehler.
    Am Handy dazu die AMBOSS-Links (Adresse, nur nach dem Lösen, keine Wischfläche), am Laptop kompakte Auflösung
    an und aus und die Tastatur, auch in der Probeklausur. AMBOSS-IDs, die Drive noch fehlen, kommen aus build/.
+   Auf beiden Geräten Vorlesung gegen Altfragen: Knopf nur bei MiBi, Bildschirm wie die Daten, Thema öffnen, zurück.
+   Fehlt der Abgleich auf Drive noch, kommt er aus build/.
 
 Nicht im CI (kein test_ im Namen): braucht Chrome, Playwright und die Drive-Dateien.
 Aufruf: python tests/pruefstand.py [--alt v1.23] [--sichtbar] [--nur mibi innere]
@@ -134,6 +136,9 @@ def daten_vorbereiten():
     n = sum(amboss_ids_einsetzen(f['id']) for f in faecher)
     if n:
         print(f'   {n} AMBOSS-IDs aus build/ in die Kopie übernommen (Drive trägt sie noch nicht)')
+    vl = [f['name'] for f in faecher if vorlesung_einsetzen(f['id'])]
+    if vl:
+        print(f'   Vorlesung gegen Altfragen aus build/ in die Kopie übernommen: {", ".join(vl)}')
     return faecher
 
 
@@ -166,6 +171,30 @@ def amboss_ids_einsetzen(fach):
     if n:
         ziel.write_text(json.dumps(daten, ensure_ascii=False), 'utf-8')
     return n
+
+
+def vorlesung_einsetzen(fach):
+    """Vorlesung gegen Altfragen (Feld vorlesung) aus build/fragen-<fach>.json in die Kopie von Drive übernehmen,
+    solange die Fragen auf Drive den Abgleich noch nicht tragen, und nur, wenn jeder Rang darin ein Thema der Kopie ist.
+    Raus: True, wenn übernommen."""
+    quelle = REPO / 'build' / f'fragen-{fach}.json'
+    vl = json.loads(quelle.read_text('utf-8')).get('vorlesung') if quelle.exists() else None
+    if not vl:
+        return False
+    ziel = FERN / f'fragen-{fach}.json'
+    daten = json.loads(ziel.read_text('utf-8'))
+    if 'vorlesung' in daten:
+        return False
+    # {.. for ..} = Menge der Ränge, | vereinigt zwei Mengen, - zieht ab: Ränge ohne Thema in der Kopie
+    noetig = {r for v in vl['vorlesungen'] for r in v['themen']} | set(vl['nurAltfragen'])
+    fehlt = noetig - {t['rang'] for t in daten['themen']}
+    if fehlt:
+        print(f'   Vorlesung gegen Altfragen aus build/ passt nicht zu {fach} auf Drive, Ränge ohne Thema: '
+              f'{sorted(fehlt)}')
+        return False
+    daten['vorlesung'] = vl
+    ziel.write_text(json.dumps(daten, ensure_ascii=False), 'utf-8')
+    return True
 
 
 def alte_fassung(tag):
@@ -1206,6 +1235,111 @@ def amboss_pruefen(g, fach, name):
     g.start()
 
 
+# ---------- Vorlesung gegen Altfragen ----------
+# Texte einer Liste von Knoten, ohne Leerraum außen
+TEXTE_JS = 'xs => xs.map(x => x.textContent.trim())'
+
+
+def vorlesung_pruefen(g):
+    """Knopf „Vorlesung ›“ am Ende der Themenliste genau bei Fächern mit Abgleich (MiBi ja, Innere laut Daten).
+    Der Bildschirm zeigt Urteil, Themen nur in Altfragen und je Vorlesung ein Klappfeld wie in den Daten. Ein Rang
+    in einem Feld weiter unten öffnet sein Thema, die Zurück-Geste führt auf dieselbe Höhe zurück und das Feld ist
+    noch offen (der Tipp hat es nicht umgeklappt); ein Thema nur in Altfragen öffnet ebenso, ‹ führt zurück bis zur
+    Startseite. Der Lernstand bleibt dabei unverändert. Endet auf der Startseite von MiBi."""
+    p = g.page
+    daten = json.loads((FERN / 'fragen-mibi.json').read_text('utf-8'))
+    vl = daten.get('vorlesung')
+    if not pruefe(vl is not None, f'{g.name}: MiBi ohne Vorlesung gegen Altfragen in den Daten'):
+        return
+    titel = {t['rang']: t['titel'] for t in daten['themen']}
+    vorher = g.stand('mibi')
+    # Innere: Knopf nur, wenn seine Daten den Abgleich tragen
+    innere = 'vorlesung' in json.loads((FERN / 'fragen-innere.json').read_text('utf-8'))
+    g.fach('Innere Teil 1')
+    p.click('button:text-is("Themen")')
+    p.wait_for_selector('.balken')
+    pruefe(p.locator('.vorlesung-knopf').count() == int(innere), f'{g.name}: Knopf Vorlesung in Innere falsch')
+    p.click('.kopf .zurueck')
+    g.start()
+    g.fach('MiBi Teil 1')
+    p.click('button:text-is("Themen")')
+    p.wait_for_selector('.balken')
+    knopf = p.locator('.vorlesung-knopf')
+    if not pruefe(knopf.count() == 1, f'{g.name}: Knopf Vorlesung fehlt in MiBi'):
+        p.click('.kopf .zurueck')
+        g.start()
+        return
+    # Ganz unten: danach kommt nur die Statuszeile
+    pruefe(p.evaluate("document.querySelector('.vorlesung-knopf').nextElementSibling.id === 'status'"),
+           f'{g.name}: Knopf Vorlesung nicht am Ende der Themenliste')
+    knopf.scroll_into_view_if_needed()
+    knopf.click()
+    p.wait_for_selector('details.vl')
+    expect(p.locator('.kopf h2')).to_have_text('MiBi Teil 1: Vorlesung')
+    g.warte()
+    g.breite_ok('Vorlesung')
+    pruefe(p.eval_on_selector_all('.vl-urteil p', TEXTE_JS) == vl['urteil'].split('\n'),
+           f'{g.name}: Urteil weicht von den Daten ab')
+    pruefe(p.eval_on_selector_all('table.rang .thema-knopf', TEXTE_JS) == [titel[r] for r in vl['nurAltfragen']],
+           f'{g.name}: Themen nur in Altfragen weichen von den Daten ab')
+    # Je Klappfeld Titel, Abdeckung und Ränge wie in den Daten, alle zu Beginn zu
+    ist = p.eval_on_selector_all('details.vl', '''ds => ds.map(d => ({ titel: d.querySelector('.vl-titel').textContent,
+      abdeckung: d.querySelector('.vl-abdeckung').textContent, open: d.open,
+      raenge: [...d.querySelectorAll('.vl-rang')].map(b => Number(b.textContent)) }))''')
+    soll = [{'titel': v['titel'], 'abdeckung': v['abdeckung'], 'open': False, 'raenge': v['themen']}
+            for v in vl['vorlesungen']]
+    pruefe(ist == soll, f'{g.name}: Klappfelder der Vorlesungen weichen von den Daten ab')
+    # Letztes Feld mit Stichpunkten und Themen, damit die Höhe beim Zurückkehren zählt; über den Titel aufklappen.
+    # Stichpunkte wie in den Daten, als Text so, wie die App Markdown einer Zeile zeigt
+    i = next((k for k, v in reversed(list(enumerate(vl['vorlesungen']))) if v['neu'] and v['themen']), None)
+    if not pruefe(i is not None, f'{g.name}: keine Vorlesung mit Stichpunkten und Themen'):
+        p.click('.kopf .zurueck')
+        p.wait_for_selector('.vorlesung-knopf')
+        p.click('.kopf .zurueck')
+        g.start()
+        return
+    feld = p.locator('details.vl').nth(i)
+    feld.locator('.vl-titel').scroll_into_view_if_needed()
+    feld.locator('.vl-titel').click()
+    g.warte()
+    pruefe(feld.evaluate('d => d.open'), f'{g.name}: Klappfeld öffnet nicht')
+    soll_neu = p.evaluate('xs => xs.map(s => Markdown.inline(Markdown.zeile(s), document).textContent)',
+                          vl['vorlesungen'][i]['neu'])
+    pruefe(feld.locator('.vl-neu li').evaluate_all(TEXTE_JS) == [x.strip() for x in soll_neu],
+           f'{g.name}: Stichpunkte weichen von den Daten ab')
+    # Rang antippen öffnet sein Thema; die Zurück-Geste führt auf dieselbe Höhe zurück, das Feld ist noch offen
+    rang = vl['vorlesungen'][i]['themen'][0]
+    y0 = p.evaluate('window.scrollY')
+    feld.locator('.vl-rang').first.click()
+    p.wait_for_selector('text=1 · Meditricks zum Thema, ganz')
+    pruefe(p.locator('.kopf h2').inner_text() == f'{rang} · {titel[rang]}',
+           f'{g.name}: Rang {rang} öffnet ein anderes Thema')
+    p.go_back()
+    p.wait_for_selector('details.vl')
+    expect(p.locator('.kopf h2')).to_have_text('MiBi Teil 1: Vorlesung')
+    g.warte(0.8)
+    pruefe(p.locator('details.vl').nth(i).evaluate('d => d.open'), f'{g.name}: Klappfeld nach Thema und zurück zu')
+    y1 = p.evaluate('window.scrollY')
+    pruefe(y0 > 0 and abs(y1 - y0) <= 2, f'{g.name}: Vorlesung nach Thema und zurück auf Höhe {y1} statt {y0}')
+    # Thema nur in Altfragen antippen öffnet es, ‹ führt zurück
+    if vl['nurAltfragen']:
+        r = vl['nurAltfragen'][0]
+        p.locator('table.rang .thema-knopf').first.scroll_into_view_if_needed()
+        p.locator('table.rang .thema-knopf').first.click()
+        p.wait_for_selector('text=1 · Meditricks zum Thema, ganz')
+        pruefe(p.locator('.kopf h2').inner_text() == f'{r} · {titel[r]}',
+               f'{g.name}: Thema nur in Altfragen öffnet ein anderes')
+        p.click('.kopf .zurueck')
+        p.wait_for_selector('details.vl')
+        expect(p.locator('.kopf h2')).to_have_text('MiBi Teil 1: Vorlesung')
+    # ‹ zur Themenliste und weiter zur Startseite
+    p.click('.kopf .zurueck')
+    p.wait_for_selector('.vorlesung-knopf')
+    p.click('.kopf .zurueck')
+    g.start()
+    pruefe(g.stand('mibi') == vorher, f'{g.name}: Vorlesung hat den Lernstand verändert')
+
+
 def kompakt_pruefen(g, fach, name):
     """Laptop: Standard aus, dann im Zahnrad an. Richtig im Thema: Gründe nur an den richtigen Optionen, „Alle Gründe“
     klappt die übrigen auf und zu, ein Neuaufbau (Stern) behält den Stand. Falsch und in der ✗-Runde: alle Gründe.
@@ -1487,6 +1621,8 @@ def main():
             if 'mibi' in [f['id'] for f in kreuzen]:
                 marathon_bis_ende(g, 'mibi', 'MiBi Teil 1', beantworten_alle=(name == 'laptop'))
             rundgang(g)
+            vorlesung_pruefen(g)
+            print('   Vorlesung ok' if not FEHLER else f'   Vorlesung ({len(FEHLER)} Fehler bisher)')
             abgleichen(g, faecher, 'Abgleich')
             vorher = {f['id']: set(g.stand(f['id'])['versuche']) for f in faecher}
             g.page.reload()
