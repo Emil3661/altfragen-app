@@ -4,7 +4,7 @@ Verbindlich für die App (`web/kern.js`) und die Werkzeuge (`werkzeug/*.py`). Be
 
 ## Dateien auf Drive
 
-Alle im Ordner `Altfragen-App`, angelegt vom Werkzeug `veroeffentlichen.py` über den Zugang JARVIS (`drive.file`). Erkannt werden sie an `appProperties.altfragenApp`, nicht am Namen.
+Alle im Ordner `Altfragen-App`, angelegt vom Werkzeug `veroeffentlichen.py` über das Projekt Altfragen (`drive.file`; vor dem Umzug JARVIS, dessen Ordner heißt dann `Altfragen-App alt`). Erkannt werden sie an `appProperties.altfragenApp`, nicht am Namen.
 
 | Datei | `appProperties.altfragenApp` | Schreibt |
 |---|---|---|

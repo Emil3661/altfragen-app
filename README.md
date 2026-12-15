@@ -9,7 +9,7 @@ Das Repo enthält nur Code. Fragen und Lernstand liegen auf Google Drive und wer
 | Teil | Inhalt |
 |---|---|
 | `web/` | Die App, ohne Build-Schritt: `kern.js` (Logik), `markdown.js`, `drive.js` (Anmeldung, Drive), `app.js` (Bildschirme), `sw.js` (offline) |
-| `werkzeug/` | Python: `bauen.py` erzeugt die Fragendatei aus den Rohdaten und prüft sie gegen das Lernskript, `veroeffentlichen.py` legt die App-Dateien auf Drive an und kürzt Lernwünsche (`hunt`, `wunsch`), `auswerten.py` wertet den Lernstand aus |
+| `werkzeug/` | Python: `bauen.py` erzeugt die Fragendatei aus den Rohdaten und prüft sie gegen das Lernskript, `veroeffentlichen.py` legt die App-Dateien auf Drive an und kürzt Lernwünsche (`hunt`, `wunsch`), `auswerten.py` wertet den Lernstand aus, `umzug.py` zieht die Dateien vom Projekt JARVIS ins Projekt Altfragen um |
 | `tests/` | `node --test tests/*.test.js` und `python -m unittest discover -s tests`, beide gegen dieselben Testvektoren in `tests/vektoren/`. Vor jeder Veröffentlichung lokal `python tests/pruefstand.py`: klickt die App mit Playwright in Handy- und Laptopgröße durch, mit einer Drive-Attrappe |
 | `FORMAT.md` | Datenformate und Regeln für Abgleich, Stern und Sammlungen |
 
@@ -18,6 +18,12 @@ Das Repo enthält nur Code. Fragen und Lernstand liegen auf Google Drive und wer
 Anmeldung mit Google, Berechtigung `drive.file`: Die App sieht nur Dateien, die das Projekt selbst angelegt hat. Der Zugang gilt eine Stunde und liegt nur im Arbeitsspeicher, nie im Browserspeicher, den andere Seiten unter github.io mitlesen könnten. Nach Ablauf oder dem Schließen der App erneuert ihn der nächste Tipp: Mit dem gemerkten Konto als Hinweis öffnet Google nur kurz ein Fenster, das sich selbst schließt. Ohne Netz läuft die App mit dem zuletzt geladenen Stand weiter.
 
 Der Lernplan für Hunt (`plan.json`) liegt wie Fragen und Lernstand auf Drive, nicht auf der öffentlichen Seite: lokal pflegen in `altfragen_work/app_quellen/plan.json`, hochladen mit `python werkzeug/veroeffentlichen.py plan`.
+
+## Umzug ins Projekt Altfragen
+
+1. Desktop-Client als `~/.config/jarvis/altfragen_client.json` ablegen, `python werkzeug/veroeffentlichen.py anmelden`, `python werkzeug/umzug.py` lesen, dann mit `--ausfuehren` (Sicherung im Vault unter `.backup`, alter Ordner heißt danach `Altfragen-App alt`).
+2. Client-ID des Web-Clients in `web/konfig.js`, `ABLAGE` in `web/sw.js` hochzählen, mergen; auf jedem Gerät die App neu laden und neu anmelden.
+3. Sobald kein Gerät mehr die alte Fassung nutzt, `umzug.py --ausfuehren` noch einmal: zieht Antworten nach, die bis dahin ins alte Projekt gingen.
 
 ## Abgleich mit dem Lernskript
 
