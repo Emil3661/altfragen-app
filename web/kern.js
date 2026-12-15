@@ -880,12 +880,19 @@ const Kern = (() => {
     return gruppen;
   }
 
+  // Überschrift eines Blocks wie „Block 2 · Niere I“, „Weitere“ für ein Thema ohne bekannten Block
+  function blockTitel(daten, nr) {
+    const b = (daten.bloecke || []).find(x => x.nr === nr);
+    return b ? `Block ${b.nr} · ${b.titel}` : 'Weitere';
+  }
+
   // ---------- Hunt: Lernplan über alle Fächer ----------
   // Wochenmarken aus plan.json mit dem Lernstand der App. Rein: plan ({wochen: [{fach, bis, themen: [Rang], extra}],
   // hinweise: {fach: Text}}), stand ({fach: {daten, fortschritt}}), heute. Raus: je Fach in Reihenfolge des Plans
   // {fach, name, klausur, hinweis, wochen: [{bis, ueberfaellig, erledigt, themen, extra}]}. Ein Thema ist durch,
   // wenn jede Frage einmal beantwortet ist. Vergangene Wochen bleiben nur, solange ein Thema offen ist.
-  // Fächer und Ränge, die die App nicht kennt, fallen weg.
+  // Fächer und Ränge, die die App nicht kennt, fallen weg. Je Thema steht block: Überschrift des Blocks bei Fächern
+  // mit plan 'block-stufe', sonst null
   function huntWochen(plan, stand, heute) {
     const aus = [];
     for (const w of (plan && plan.wochen) || []) {
@@ -893,8 +900,10 @@ const Kern = (() => {
       if (!s) continue;
       const ix = new Map(s.daten.themen.map(t => [t.rang, t]));
       const themen = (w.themen || []).filter(r => ix.has(r)).map(r => {
-        const st = themaStand(ix.get(r), s.fortschritt);
-        return { rang: r, titel: ix.get(r).titel, beantwortet: st.beantwortet, gesamt: st.gesamt, fertig: st.fertig };
+        const t = ix.get(r);
+        const st = themaStand(t, s.fortschritt);
+        const block = s.daten.plan === 'block-stufe' ? blockTitel(s.daten, t.block) : null;
+        return { rang: r, titel: t.titel, block, beantwortet: st.beantwortet, gesamt: st.gesamt, fertig: st.fertig };
       });
       const erledigt = themen.length > 0 && themen.every(t => t.fertig);
       const ueberfaellig = w.bis < heute;
@@ -946,7 +955,7 @@ const Kern = (() => {
     beantwortet, zaehlt, falschZahl, tagVon, plusTage, tageZwischen, gueltige, letzterVersuch, leererFortschritt,
     vervollstaendigen, zusammenfuehren, abgleichen, sollZustand, versuchBuchen, versuchAendern, versuchZuruecknehmen,
     schrittSetzen, schrittWert, sternAn, sternSetzen, planListe, themaStand, naechstesThema, tempo, mischen,
-    falschSammlung, markiertSammlung, lerntag, heuteFalsch, ringe, herkunftSemester, marathon, rankingZeilen, semesterVon, faecherGruppen, huntWochen, leererHunt,
+    falschSammlung, markiertSammlung, lerntag, heuteFalsch, ringe, herkunftSemester, marathon, rankingZeilen, semesterVon, faecherGruppen, blockTitel, huntWochen, leererHunt,
     wuenscheZusammenfuehren, wuenscheListe,
     FLAGGEN, probeStarten, probeAendern, probeAntwort, probeFlagge, probeWahl, probeFlaggeVon, probeAbgeben, probeErgebnis,
     probenOffen, probenRekonstruieren, probeVerzeichnis,
