@@ -157,6 +157,9 @@
   // alten, der nach links ausweicht und dunkler wird, zurück umgekehrt. Das übernimmt der Browser (View Transitions,
   // startViewTransition baut im nächsten Bild auf und blendet zwischen beiden Ständen über). Ohne diese Schnittstelle
   // gleitet nur der neue Bildschirm kurz herein; beim Start, bei reduzierter Bewegung und mit bleiben gar nichts
+  // umbauOffen: Der Browser hat den Wechsel angenommen, der alte Bildschirm steht aber noch bis zum nächsten Bild.
+  // Die Tastatur wartet so lange (siehe Tastatur am Laptop)
+  let umbauOffen = false;
   function zeichnen(bleiben = false) {
     const s = stapel[stapel.length - 1] || { name: 'start', param: {} };
     delete s.verdeckt;
@@ -164,6 +167,7 @@
     const r = richtung || 'vor';
     richtung = null;
     const aufbauen = () => {
+      umbauOffen = false;
       // Reste eines Wischens wegräumen; data-bild erlaubt im Stil auf der Frage nur senkrechtes Scrollen
       wischAufraeumen();
       document.documentElement.dataset.bild = s.name;
@@ -181,6 +185,7 @@
       return;
     }
     document.documentElement.dataset.richtung = r;
+    umbauOffen = true;
     // Ändert sich mitten im Wechsel die Fenstergröße (Adressleiste, Scrollleiste), bricht der Browser nur die
     // Animation ab, der neue Bildschirm steht trotzdem; ready meldet das als Fehler, der hier nichts bedeutet
     document.startViewTransition(aufbauen).ready.catch(() => {});
@@ -1017,7 +1022,7 @@
   const kernKnopf = t => el('button', { class: 'kern-knopf', onclick: () => zeige('kern', { rang: t.rang }), text: 'Kern ›' });
   // Unter jeder gelösten Frage: „Kern ›“, darunter klein die AMBOSS-Kapitel des Themas als Links. Die Zeile ist vom
   // Wischen ausgenommen (Klasse amboss, siehe pointerdown), und ein Tipp nach einer Bewegung öffnet keinen Link
-  // (ambossSchutz). flatMap hängt die Listen je Kapitel aneinander: Trenner, dann Link
+  // („Schutz der AMBOSS-Links“ bei den Wischgesten). flatMap hängt die Listen je Kapitel aneinander: Trenner, dann Link
   function kernZeile(t) {
     const kapitel = ambossKapitel(t);
     return [kernKnopf(t), kapitel.length ? el('p', { class: 'amboss' }, el('span', { class: 'amboss-name', text: 'AMBOSS' }),
@@ -1253,8 +1258,8 @@
     // Gerade beantwortet: Die Auflösung (grün, falsch, Begründungen) erscheint einmal mit Bewegung
     const neu = frisch === 'antwort:' + id;
     const liste = el('div', { class: 'wahl' + (neu ? ' frisch' : '') + (runde.gruende[id] ? ' gruende-offen' : '') });
-    // Kompakte Auflösung (Einstellung): Gründe, die nach einer richtigen Antwort eingeklappt bleiben (K.gruendeSichtbar),
-    // Vergleich über normal(). In der Probeklausur gelten alle als sichtbar
+    // Kompakte Auflösung (Einstellung): K.gruendeSichtbar nennt die Optionen, deren Grund gleich zu sehen ist, die
+    // übrigen klappen ein; Vergleich über normal(). In der Probeklausur sind alle sichtbar
     const sichtbar = new Set(K.gruendeSichtbar(q, probe ? null : v, runde.art, einstellungen.kompakt === true).map(K.normal));
     let eingeklappt = 0;
     for (const o of opts) {
@@ -1565,7 +1570,7 @@
       if (abgeben) { probeAbgeben(); return; }
       if (letzte) { rundeFertig(); return; }
       frageVor();
-    }, 'weiter-knopf' + (weiterFrei ? ' haupt' : '') + (abgeben ? ' abgeben' : '')));
+    }, 'weiter-knopf' + (weiterFrei ? ' haupt' : '') + (abgeben ? ' abgeben' : (letzte ? ' letzte' : ''))));
     return leiste;
   }
   // „Fertig“ an der letzten Frage. Ansichten (Lösungen eines Durchgangs, falsche Fragen vom Ende einer Runde) führen
@@ -1788,20 +1793,28 @@
   // k Kern. Jede Taste löst denselben Knopf aus wie ein Tipp, deshalb gelten die Regeln der Probeklausur unverändert.
   // Nichts mit Strg, Alt oder Meta (Kürzel des Browsers), in Eingabefeldern oder auf der verdeckten Frage einer
   // angehaltenen Probeklausur (aufFrage). „Abgeben“ nur per Klick, damit ein gehaltenes → nicht abgibt; gehalten
-  // wiederholen nur ← und →. Enter und Leertaste auf einem mit Tab gewählten Knopf (:focus-visible) bleiben bei ihm
+  // wiederholen nur ← und →, und → bleibt an der letzten Frage stehen statt „Fertig“ auszulösen. Während des
+  // Bildwechsels (umbauOffen) wirkt keine Taste, sonst träfe sie noch die alte Frage. Enter und Leertaste auf einem
+  // mit Tab gewählten Knopf bleiben bei ihm. Dafür eine eigene Marke statt :focus-visible, denn Chrome zählt auch
+  // einen angeklickten Knopf dazu, sobald eine Taste kommt: Enter nach einem Klick auf „2× falsch“ setzte sonst zurück
   const WAHL_TASTEN = ['123456789', 'abcdefghi'];
+  let tabFokus = false;
+  document.addEventListener('pointerdown', () => { tabFokus = false; }, true);
   document.addEventListener('keydown', e => {
+    if (e.key === 'Tab') tabFokus = true;
     if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing || !aufFrage()) return;
     const fokus = document.activeElement;
     if (fokus && fokus.closest && fokus.closest('input, select, textarea, [contenteditable]')) return;
     // Buchstaben ohne Unterschied zwischen groß und klein; Namen wie „Enter“ bleiben
     const taste = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     const pfeil = taste === 'ArrowLeft' || taste === 'ArrowRight';
-    if (e.repeat && !pfeil) return;
     const bestaetigen = taste === 'Enter' || taste === ' ';
-    if (bestaetigen && fokus && fokus !== document.body && fokus.closest('button, a, summary') && fokus.matches(':focus-visible')) return;
-    const klick = wahl => { const k = app.querySelector(wahl); if (k && !k.disabled) { k.click(); return true; } return false; };
     const stelle = taste.length === 1 ? Math.max(WAHL_TASTEN[0].indexOf(taste), WAHL_TASTEN[1].indexOf(taste)) : -1;
+    const eigene = pfeil || bestaetigen || stelle >= 0 || taste === 's' || taste === 'k';
+    if (umbauOffen) { if (eigene) e.preventDefault(); return; }
+    if (e.repeat && !pfeil) return;
+    if (bestaetigen && tabFokus && fokus && fokus !== document.body && fokus.closest('button, a, summary')) return;
+    const klick = wahl => { const k = app.querySelector(wahl); if (k && !k.disabled) { k.click(); return true; } return false; };
     let erledigt = true;
     if (stelle >= 0) {
       const k = app.querySelectorAll('.wahl .option')[stelle];
@@ -1809,7 +1822,7 @@
     } else if (bestaetigen && klick('.knopf.pruefen:not(.aus)')) {
       // Mehrfachauswahl mit gewählten Optionen geprüft
     } else if (bestaetigen || taste === 'ArrowRight') {
-      erledigt = klick('.leiste.unten .weiter-knopf:not(.abgeben)');
+      erledigt = klick('.leiste.unten .weiter-knopf:not(.abgeben)' + (e.repeat ? ':not(.letzte)' : ''));
     } else if (taste === 'ArrowLeft') {
       frageZurueck();
     } else if (taste === 's') {

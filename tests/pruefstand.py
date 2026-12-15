@@ -1193,12 +1193,13 @@ def amboss_pruefen(g, fach, name):
     except Exception:
         pruefe(False, f'{g.name}: ruhiger Tipp auf den AMBOSS-Link öffnet keinen Tab')
     pruefe(p.locator('#app .kopf .marke').inner_text() == marke, f'{g.name}: AMBOSS-Tipp hat die Frage gewechselt')
-    # Kernfakten-Themen (Blueprint, ohne Altfrage): jeder Link mit gültiger ID
+    # Kernfakten ohne Altfrage in der Themenliste: ein Link je Kapitel mit gültiger ID, ohne ID nur der Name
     for _ in range(2):
         p.click('.kopf .zurueck')
     p.wait_for_selector('.balken')
     hrefs = p.eval_on_selector_all('.amboss-link', 'xs => xs.map(a => a.getAttribute("href"))')
-    ohne = sum(len((x.get('m2') or {}).get('kapitel', [])) for x in daten.get('ohneAltfrage', []))
+    ohne = sum(1 for x in daten.get('ohneAltfrage', []) for k in (x.get('m2') or {}).get('kapitel', [])
+               if isinstance(k.get('id'), str) and re.fullmatch(r'[A-Za-z0-9_-]{3,16}', k['id']))
     pruefe(len(hrefs) == ohne and all(re.fullmatch(re.escape(AMBOSS) + r'[A-Za-z0-9_-]{3,16}', h) for h in hrefs),
            f'{g.name}: Themenliste mit {len(hrefs)} AMBOSS-Links statt {ohne} oder ungültiger Adresse')
     p.click('.kopf .zurueck')
@@ -1207,7 +1208,8 @@ def amboss_pruefen(g, fach, name):
 
 def kompakt_pruefen(g, fach, name):
     """Laptop: Standard aus, dann im Zahnrad an. Richtig im Thema: Gründe nur an den richtigen Optionen, „Alle Gründe“
-    klappt die übrigen auf und zu, ein Neuaufbau (Stern) behält den Stand. Falsch und in der ✗-Runde: alle Gründe."""
+    klappt die übrigen auf und zu, ein Neuaufbau (Stern) behält den Stand. Falsch und in der ✗-Runde: alle Gründe.
+    Dazu zwei Tastenfälle: Enter nach einem Mausklick geht weiter, gehaltenes → bleibt an der letzten Frage stehen."""
     p = g.page
     daten = json.loads((FERN / f'fragen-{fach}.json').read_text('utf-8'))
 
@@ -1260,11 +1262,28 @@ def kompakt_pruefen(g, fach, name):
     g.warte(0.6)
     pruefe(p.locator('.gruende-knopf').get_attribute('aria-expanded') == 'false' and hoehe() < 1, f'{g.name}: „Alle Gründe“ klappt nicht zu')
     g.foto('kompakt')
+    # Enter nach einem Mausklick auf „Alle Gründe“ geht weiter, statt den Knopf noch einmal auszulösen
+    p.locator('.gruende-knopf').click()
+    p.keyboard.press('Enter')
+    try:
+        expect(p.locator('.kopf .marke')).to_contain_text(f'Frage {q1["nr"]} von', timeout=3000)
+    except AssertionError:
+        pruefe(False, f'{g.name}: Enter nach Klick auf „Alle Gründe“ geht nicht weiter')
+        p.click('button:text-is("Weiter ›")')
     # Falsch: alle Gründe
-    p.click('button:text-is("Weiter ›")')
-    expect(p.locator('.kopf .marke')).to_contain_text(f'Frage {q1["nr"]} von', timeout=3000)
     beantworten(g, flaggen(q1), False, 'kompakt falsch')
     pruefe(p.locator('.grund-klapp').count() == 0, f'{g.name}: Gründe nach falscher Antwort eingeklappt')
+    # Gehaltenes → (Tastenwiederholung) läuft bis zur letzten Frage und bleibt dort, ohne „Fertig“ auszulösen
+    p.keyboard.press('ArrowLeft')
+    expect(p.locator('.kopf .marke')).to_contain_text(f'Frage {q0["nr"]} von', timeout=3000)
+    for _ in range(3 * len(t['fragen'])):
+        p.keyboard.down('ArrowRight')
+        g.warte(0.1)
+    p.keyboard.up('ArrowRight')
+    g.warte(0.5)
+    pruefe(p.locator('.leiste.unten .weiter-knopf.letzte').count() == 1
+           and f'Frage {t["fragen"][-1]["nr"]} von' in p.locator('.kopf .marke').inner_text(),
+           f'{g.name}: gehaltenes → nicht an der letzten Frage stehen geblieben')
     p.click('.kopf .zurueck')
     p.wait_for_selector('text=1 · Meditricks zum Thema, ganz')
     # ✗-Runde des Themas: die erste Frage mit Optionen richtig beantworten, alle Gründe bleiben sichtbar
