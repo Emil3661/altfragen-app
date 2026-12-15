@@ -756,7 +756,12 @@ def alte_probe(g):
             p.click('button:text-is("Weiter ›")')
     g.warte(1)
     merker = json.loads(p.evaluate("localStorage.getItem('altfragen_probe')") or 'null')
-    auswahl = (merker or {}).get('runde', {}).get('auswahl', {})
+    if merker and merker.get('id'):
+        # Ab Fassung 1.24 nennt der Merker nur den Durchgang, die Antworten stehen im Lernstand
+        d = ((g.stand('mibi') or {}).get('proben') or {}).get(merker['id']) or {}
+        auswahl = {q: a['wahl'] for q, a in (d.get('antworten') or {}).items()}
+    else:
+        auswahl = (merker or {}).get('runde', {}).get('auswahl', {})
     pruefe(len([w for w in auswahl.values() if w]) == 2, f'alte Fassung: Probeklausur mit {len(auswahl)} Antworten statt 2')
     return auswahl
 
