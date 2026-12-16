@@ -366,6 +366,23 @@ class M2(unittest.TestCase):
                                                              'kapitel': [{'titel': 'K', 'wert': 1, 'id': 'a/b'}]}}}, fehler)
         self.assertTrue(fehler)
 
+    def test_links_ohne_imppact(self):
+        # Kapitel ohne IMPPact wandern bei geschätztem Wert als links mit (Titel ohne Leerraum außen); bei
+        # AMBOSS-Wert, ohne ID, mit falscher ID oder ohne Titel ist es ein Fehler
+        rang = str(DATEN['themen'][0]['rang'])
+        basis = {'wert': 0, 'skala': 5, 'quelle': 'Einschätzung', 'warum': 'w'}
+        d, fehler = self.bauen_mit({'themen': {rang: {**basis, 'links': [{'titel': ' Airway ', 'id': 'Es089h'}]}}})
+        self.assertEqual((fehler, d['themen'][0]['m2']['links']), ([], [{'titel': 'Airway', 'id': 'Es089h'}]))
+        for name, links, quelle in (('AMBOSS-Wert', [{'titel': 'A', 'id': 'Es089h'}], 'AMBOSS-IMPPact'),
+                                    ('ohne ID', [{'titel': 'A'}], 'Einschätzung'),
+                                    ('falsche ID', [{'titel': 'A', 'id': 'a/b'}], 'Einschätzung'),
+                                    ('ohne Titel', [{'titel': ' ', 'id': 'Es089h'}], 'Einschätzung'),
+                                    ('keine Liste', {'titel': 'A', 'id': 'Es089h'}, 'Einschätzung')):
+            with self.subTest(name):
+                d, fehler = self.bauen_mit({'themen': {rang: {**basis, 'quelle': quelle, 'links': links}}})
+                self.assertTrue(fehler)
+                self.assertNotIn('m2', d['themen'][0])
+
     def test_formfehler(self):
         rang = str(DATEN['themen'][0]['rang'])
         ohne_richtig = {**self.FALL, 'optionen': [{**o, 'richtig': False} for o in self.FALL['optionen']]}

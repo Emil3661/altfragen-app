@@ -12,7 +12,8 @@ Ablauf:
    Doppeltipp, Dauerwischen mit gedrosselter CPU und Zurücksetzen einer Frage; Abgleich, Neuladen. Der Laptop muss die Antworten des
    Handys sehen und das Handy danach die des Laptops. Konsolenfehler und HTTP-Fehler zählen als Fehler.
    Am Handy dazu die AMBOSS-Links (Adresse, nur nach dem Lösen, keine Wischfläche), am Laptop kompakte Auflösung
-   an und aus und die Tastatur, auch in der Probeklausur. AMBOSS-IDs, die Drive noch fehlen, kommen aus build/.
+   an und aus und die Tastatur, auch in der Probeklausur. AMBOSS-IDs, die Drive noch fehlen, kommen aus build/,
+   ebenso Kapitel ohne IMPPact (Links hinter dem Grund bei geschätztem Wert).
    Am Handy die Meditricks-Videos im Thema (Adressen, Klappfeld Rand, ✓, Tipp öffnet Tab, Thema ohne Video);
    fehlen sie auf Drive noch, kommen sie aus build/. Auf beiden Geräten Vorlesung gegen Altfragen: Knopf nur bei MiBi, Bildschirm wie die Daten, Thema öffnen, zurück.
    Fehlt der Abgleich auf Drive noch, kommt er aus build/.
@@ -145,6 +146,9 @@ def daten_vorbereiten():
     n = sum(amboss_ids_einsetzen(f['id']) for f in faecher)
     if n:
         print(f'   {n} AMBOSS-IDs aus build/ in die Kopie übernommen (Drive trägt sie noch nicht)')
+    n = sum(amboss_links_einsetzen(f['id']) for f in faecher)
+    if n:
+        print(f'   AMBOSS-Kapitel ohne IMPPact aus build/ in die Kopie übernommen: {n} Themen')
     n = sum(meditricks_einsetzen(f['id']) for f in faecher)
     if n:
         print(f'   Meditricks-Videos aus build/ in die Kopie übernommen: {n} Themen')
@@ -180,6 +184,26 @@ def amboss_ids_einsetzen(fach):
             if 'id' not in k and (ort, k['titel']) in ids:
                 k['id'] = ids[(ort, k['titel'])]
                 n += 1
+    if n:
+        ziel.write_text(json.dumps(daten, ensure_ascii=False), 'utf-8')
+    return n
+
+
+def amboss_links_einsetzen(fach):
+    """AMBOSS-Kapitel ohne IMPPact (m2.links) aus build/fragen-<fach>.json in die Kopie von Drive übernehmen, solange
+    die Fragen auf Drive sie noch nicht tragen. Verbunden über Rang und Titel des Themas. Raus: Zahl der Themen."""
+    quelle = REPO / 'build' / f'fragen-{fach}.json'
+    if not quelle.exists():
+        return 0
+    links = {(t['rang'], t['titel']): t['m2']['links'] for t in json.loads(quelle.read_text('utf-8'))['themen']
+             if (t.get('m2') or {}).get('links')}
+    ziel = FERN / f'fragen-{fach}.json'
+    daten = json.loads(ziel.read_text('utf-8'))
+    n = 0
+    for t in daten['themen']:
+        if t.get('m2') and 'links' not in t['m2'] and (t['rang'], t['titel']) in links:
+            t['m2']['links'] = links[(t['rang'], t['titel'])]
+            n += 1
     if n:
         ziel.write_text(json.dumps(daten, ensure_ascii=False), 'utf-8')
     return n
@@ -1272,6 +1296,26 @@ def amboss_pruefen(g, fach, name):
     g.start()
 
 
+def amboss_links_pruefen(g, faecher):
+    """Handy: Bei geschätztem Wert stehen AMBOSS-Kapitel ohne IMPPact als Links hinter dem Grund, Adressen wie
+    aus den Daten. Erstes Fach mit solchen Kapiteln, erstes Thema darin."""
+    for f in faecher:
+        daten = json.loads((FERN / f'fragen-{f["id"]}.json').read_text('utf-8'))
+        t = next((t for t in daten['themen'] if (t.get('m2') or {}).get('links')), None)
+        if t:
+            break
+    else:
+        return pruefe(False, f'{g.name}: kein Thema mit AMBOSS-Kapiteln ohne IMPPact')
+    g.fach(f['name'])
+    thema_oeffnen(g, t['rang'])
+    links_pruefen(g, '#app > .m2-zeile .amboss-link', [AMBOSS + k['id'] for k in t['m2']['links']], 'Thema ohne IMPPact')
+    p = g.page
+    p.click('.kopf .zurueck')
+    p.wait_for_selector('.balken')
+    p.click('.kopf .zurueck')
+    g.start()
+
+
 # ---------- Meditricks ----------
 MEDITRICKS = 'https://www.meditricks.de/'
 
@@ -1696,6 +1740,7 @@ def main():
                 a = next((f for f in kreuzen if f['id'] == 'innere'), kreuzen[0])
                 amboss_pruefen(g, a['id'], a['name'])
                 print('   AMBOSS-Links ok' if not FEHLER else f'   AMBOSS-Links ({len(FEHLER)} Fehler bisher)')
+                amboss_links_pruefen(g, kreuzen)
                 meditricks_pruefen(g, a['id'], a['name'])
                 print('   Meditricks ok' if not FEHLER else f'   Meditricks ({len(FEHLER)} Fehler bisher)')
                 wischen_dauer(g, kreuzen[-1]['id'], kreuzen[-1]['name'])
