@@ -211,6 +211,51 @@ test('Docs-Escapes zählen als dieselbe Option', () => {
   assert.strictEqual(K.normal('**_falsch_**'), 'falsch');
 });
 
+// ---------- Kompakte Auflösung ----------
+// Nach richtiger Antwort in Thema und Marathon nur der Grund der anzukreuzenden Optionen, sonst alle Gründe
+test('Kompakt: richtig im Thema und Marathon nur die anzukreuzenden, sonst alle', () => {
+  const q = id => ix.fragen.get(id).frage;
+  const v = wahl => ({ id: 'v', zeit: '2026-11-09T10:00:00Z', wahl, unsicher: false, falsch: false });
+  const alle = id => q(id).optionen.map(o => o.t);
+  // Einfach, negativ gestellt (anzukreuzen ist die falsche Aussage), Mehrfachauswahl
+  assert.deepStrictEqual(K.gruendeSichtbar(q('1.Q01'), v(['Apfel']), 'thema', true), ['Apfel']);
+  assert.deepStrictEqual(K.gruendeSichtbar(q('1.Q02'), v(['Gurke']), 'marathon', true), ['Gurke']);
+  assert.deepStrictEqual(K.gruendeSichtbar(q('2.Q01'), v(['Gurke', 'Erbse']), 'thema', true), ['Erbse', 'Gurke']);
+  // Docs-Escapes in der Wahl zählen wie die Option
+  assert.deepStrictEqual(K.gruendeSichtbar(q('1.Q01'), v(['*Apfel*']), 'thema', true), ['Apfel']);
+  // Einstellung aus, falsch, ungelöst, leere Wahl: alle
+  assert.deepStrictEqual(K.gruendeSichtbar(q('1.Q01'), v(['Apfel']), 'thema', false), alle('1.Q01'));
+  assert.deepStrictEqual(K.gruendeSichtbar(q('1.Q01'), v(['Banane']), 'thema', true), alle('1.Q01'));
+  assert.deepStrictEqual(K.gruendeSichtbar(q('2.Q01'), v(['Erbse']), 'thema', true), alle('2.Q01'));
+  assert.deepStrictEqual(K.gruendeSichtbar(q('1.Q01'), null, 'thema', true), alle('1.Q01'));
+  assert.deepStrictEqual(K.gruendeSichtbar(q('1.Q01'), v([]), 'thema', true), alle('1.Q01'));
+  // ✗, ☆, Heute falsch (sammlung), Probeklausur, Ansicht vom Rundenende: alle
+  for (const art of ['sammlung', 'probe', 'ansicht']) {
+    assert.deepStrictEqual(K.gruendeSichtbar(q('1.Q01'), v(['Apfel']), art, true), alle('1.Q01'), art);
+  }
+  // Offene Frage und Bruchstück haben keine Optionen
+  assert.deepStrictEqual(K.gruendeSichtbar(q('1.Q03'), v([]), 'thema', true), []);
+  assert.deepStrictEqual(K.gruendeSichtbar(q('2.Q03'), v([]), 'thema', true), []);
+});
+
+// AMBOSS-Link nur mit einer ID in der Form aus bauen.py, immer auf next.amboss.com
+test('AMBOSS-Adresse: nur gültige IDs, sonst null', () => {
+  assert.strictEqual(K.ambossAdresse('OS0I-2'), 'https://next.amboss.com/de/article/OS0I-2');
+  assert.strictEqual(K.ambossAdresse('jS0_z2'), 'https://next.amboss.com/de/article/jS0_z2');
+  for (const x of ['ab', 'x'.repeat(17), 'a/b/c', '../x', 'abc?x=1', 'abc def', 'äbc', 'abc\n', '', null, undefined, 12345, {}]) {
+    assert.strictEqual(K.ambossAdresse(x), null, String(x));
+  }
+});
+
+// Meditricks-Link nur mit einem Slug in der Form aus bauen.py, immer auf www.meditricks.de
+test('Meditricks-Adresse: nur gültige Slugs, sonst null', () => {
+  assert.strictEqual(K.meditricksAdresse('mittelohr-3-otitis-media'), 'https://www.meditricks.de/mittelohr-3-otitis-media/');
+  assert.strictEqual(K.meditricksAdresse('hepatitis_c'), 'https://www.meditricks.de/hepatitis_c/');
+  for (const x of ['a', 'x'.repeat(81), 'Abc', 'a/b', '../x', 'abc?x=1', 'abc def', 'äbc', 'abc\n', '', null, undefined, 12345, {}]) {
+    assert.strictEqual(K.meditricksAdresse(x), null, String(x));
+  }
+});
+
 // ---------- Stern ----------
 const appVersuch = (id, zeit, wahl, merkmale = {}) => ({ id, zeit, wahl, unsicher: false, falsch: false, quelle: 'app', geaendert: zeit, geloescht: null, ...merkmale });
 const stern = (wert, zeit) => ({ wert, zeit });

@@ -6,7 +6,9 @@ ergaenzt/NN.txt), sonst gilt QUELLE mit Unterordnern je Fach. 'durchgang' = Ziel
 sonst sieben Tage vor der Klausur. 'kernfakten' = Markdown-Datei mit Kernfakten zu Themen ohne Altfrage
 (Aufbau in bauen.kernfakten_lesen), erscheint in der App am Ende der Themenliste. 'm2' = JSON-Datei mit
 M2-Marke, Klappfeld und eigenen Fällen je Thema (Aufbau in FORMAT.md), liegt wie die Fragen nur lokal.
-Aufruf: from faecher import FAECHER, REPO, BUILD, DRIVE_APP, QUELLE
+'vorlesung' = JSON-Datei mit dem Abgleich der Vorlesungsfolien gegen die Themen (Aufbau in FORMAT.md), nur lokal.
+MEDITRICKS = Zuordnung der Meditricks-Videos zu den Themen aller Fächer (Aufbau in FORMAT.md), nur lokal.
+Aufruf: from faecher import FAECHER, REPO, BUILD, DRIVE_APP, QUELLE, MEDITRICKS
 """
 import os
 
@@ -21,6 +23,7 @@ QUELLE = os.environ.get('ALTFRAGEN_WORK', 'C:/Users/joong/altfragen_work').repla
 # Fachordner des Skills altfragen, je Fach ein Unterordner (Einträge 'ordner' unten)
 FACHORDNER = os.environ.get('ALTFRAGEN_FACHORDNER', 'C:/Users/joong/altfragen').replace('\\', '/')
 DRIVE_APP = 'G:/Meine Ablage/01 Studium/Organisation/Altfragen-App'
+MEDITRICKS = f'{QUELLE}/meditricks/zuordnung.json'
 
 # Lernskript und Probeklausuren je Fach, wie sie in der App stehen: lokal in app_quellen/<fach>, kein Skript
 # setzt diesen Ordner neu. bauen.py prüft gegen das Lernskript und liest die Probeklausuren von dort.
@@ -51,6 +54,7 @@ FAECHER = {
         'probeklausuren': [f'{_MIBI}/MiBi Teil 1 — Probeklausur 1.md', f'{_MIBI}/MiBi Teil 1 — Probeklausur 2.md'],
         'minuten': 45,
         'm2': f'{_MIBI}/MiBi Teil 1 — M2.json',
+        'vorlesung': f'{QUELLE}/vorlesung/mibi_abgleich.json',
     },
     'innere': {
         'name': 'Innere Teil 1',

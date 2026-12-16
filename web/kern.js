@@ -146,6 +146,31 @@ const Kern = (() => {
     return gleich ? 'richtig' : 'falsch';
   }
 
+  // ---------- Begründungen nach dem Lösen ----------
+  // Kompakte Auflösung (Einstellung): Nach einer richtigen Antwort in Themenrunde oder Marathon steht der Grund nur
+  // unter den anzukreuzenden Optionen (bei negativ gestellten Fragen unter der falschen Aussage), die übrigen sind
+  // eingeklappt. Falsche Antwort, offene Fragen, Probeklausur, ✗, ☆ und Heute falsch (Runde 'sammlung') zeigen alle.
+  // Rein: Frage, angezeigter Versuch (null = nicht beantwortet), Art der Runde, Einstellung an oder aus.
+  // Raus: Optionstexte, deren Grund gleich sichtbar ist, in Reihenfolge der Daten
+  const KOMPAKT_RUNDEN = ['thema', 'marathon'];
+  function gruendeSichtbar(q, v, art, kompakt) {
+    const alle = (q.optionen || []).map(o => o.t);
+    if (!kompakt || !v || !KOMPAKT_RUNDEN.includes(art) || ergebnis(q, v) !== 'richtig') return alle;
+    return q.optionen.filter(o => o.richtig).map(o => o.t);
+  }
+
+  // ---------- AMBOSS-Link je Kapitel ----------
+  // Adresse des AMBOSS-Artikels zu einer Kapitel-ID aus den Fragendaten, sonst null. Dieselbe Regel wie in bauen.py
+  // (AMBOSS_ID): nur Buchstaben, Ziffern, _ und -, 3–16 Zeichen, damit aus fremden Daten kein anderer Link entsteht
+  const AMBOSS_ID = /^[A-Za-z0-9_-]{3,16}$/;
+  const ambossAdresse = id => (typeof id === 'string' && AMBOSS_ID.test(id) ? `https://next.amboss.com/de/article/${id}` : null);
+
+  // ---------- Meditricks-Link je Video ----------
+  // Adresse des Videos zu einem Slug aus den Fragendaten, sonst null. Dieselbe Regel wie in bauen.py
+  // (MEDITRICKS_ADRESSE): nur Kleinbuchstaben, Ziffern, _ und -, 2–80 Zeichen
+  const MEDITRICKS_SLUG = /^[a-z0-9_-]{2,80}$/;
+  const meditricksAdresse = slug => (typeof slug === 'string' && MEDITRICKS_SLUG.test(slug) ? `https://www.meditricks.de/${slug}/` : null);
+
   // ---------- Kalendertage in Berliner Zeit ----------
   const TAG_FORMAT = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' });
   function tagVon(zeit) {
@@ -951,7 +976,7 @@ const Kern = (() => {
   }
 
   return {
-    LEER, normal, schluessel, zustandAus, erschliessen, lernskriptLesen, lernskriptSchreiben, ergebnis, ergebnisse,
+    LEER, normal, schluessel, zustandAus, erschliessen, lernskriptLesen, lernskriptSchreiben, ergebnis, ergebnisse, gruendeSichtbar, ambossAdresse, meditricksAdresse,
     beantwortet, zaehlt, falschZahl, tagVon, plusTage, tageZwischen, gueltige, letzterVersuch, leererFortschritt,
     vervollstaendigen, zusammenfuehren, abgleichen, sollZustand, versuchBuchen, versuchAendern, versuchZuruecknehmen,
     schrittSetzen, schrittWert, sternAn, sternSetzen, planListe, themaStand, naechstesThema, tempo, mischen,
