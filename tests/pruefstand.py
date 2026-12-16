@@ -11,6 +11,10 @@ Ablauf:
    ✗-Runde, Heute falsch, alle Zahlen und Ringe der Startseite gegen die Lernlogik; am Handy Wischen Bild für Bild,
    Doppeltipp, Dauerwischen mit gedrosselter CPU und Zurücksetzen einer Frage; Abgleich, Neuladen. Der Laptop muss die Antworten des
    Handys sehen und das Handy danach die des Laptops. Konsolenfehler und HTTP-Fehler zählen als Fehler.
+   Am Handy dazu die AMBOSS-Links (Adresse, nur nach dem Lösen, keine Wischfläche), am Laptop kompakte Auflösung
+   an und aus und die Tastatur, auch in der Probeklausur. AMBOSS-IDs, die Drive noch fehlen, kommen aus build/.
+   Auf beiden Geräten Vorlesung gegen Altfragen: Knopf nur bei MiBi, Bildschirm wie die Daten, Thema öffnen, zurück.
+   Fehlt der Abgleich auf Drive noch, kommt er aus build/.
 
 Nicht im CI (kein test_ im Namen): braucht Chrome, Playwright und die Drive-Dateien.
 Aufruf: python tests/pruefstand.py [--alt v1.23] [--sichtbar] [--nur mibi innere]
@@ -129,7 +133,68 @@ def daten_vorbereiten():
     shutil.copy(DRIVE_APP / 'hunt.json', FERN / 'hunt.json')
     (FERN / 'altfragen-app.json').write_text(json.dumps({'format': 1, 'faecher': faecher, 'hunt': 'hunt.json'},
                                                         ensure_ascii=False), 'utf-8')
+    n = sum(amboss_ids_einsetzen(f['id']) for f in faecher)
+    if n:
+        print(f'   {n} AMBOSS-IDs aus build/ in die Kopie übernommen (Drive trägt sie noch nicht)')
+    vl = [f['name'] for f in faecher if vorlesung_einsetzen(f['id'])]
+    if vl:
+        print(f'   Vorlesung gegen Altfragen aus build/ in die Kopie übernommen: {", ".join(vl)}')
     return faecher
+
+
+def amboss_ids_einsetzen(fach):
+    """Kapitel-IDs für die AMBOSS-Links aus build/fragen-<fach>.json in die Kopie von Drive übernehmen, solange die
+    Fragen auf Drive sie noch nicht tragen. Verbunden über den Ort (Rang des Themas, Titel bei Kernfakten) und den
+    Kapiteltitel, nie über die Position. Raus: Zahl der übernommenen IDs."""
+    quelle = REPO / 'build' / f'fragen-{fach}.json'
+    if not quelle.exists():
+        return 0
+
+    def marken(d):
+        # (Ort, M2-Marke) für Themen, ihre Blueprint-Felder und Kernfakten ohne Altfrage
+        for t in d['themen']:
+            yield ('thema', t['rang']), t.get('m2') or {}
+            for b in t.get('blueprint', []):
+                yield ('blueprint', t['rang'], b['titel']), b.get('m2') or {}
+        for t in d.get('ohneAltfrage', []):
+            yield ('ohne', t['titel']), t.get('m2') or {}
+    ids = {(ort, k['titel']): k['id'] for ort, m in marken(json.loads(quelle.read_text('utf-8')))
+           for k in m.get('kapitel', []) if 'id' in k}
+    ziel = FERN / f'fragen-{fach}.json'
+    daten = json.loads(ziel.read_text('utf-8'))
+    n = 0
+    for ort, m in marken(daten):
+        for k in m.get('kapitel', []):
+            if 'id' not in k and (ort, k['titel']) in ids:
+                k['id'] = ids[(ort, k['titel'])]
+                n += 1
+    if n:
+        ziel.write_text(json.dumps(daten, ensure_ascii=False), 'utf-8')
+    return n
+
+
+def vorlesung_einsetzen(fach):
+    """Vorlesung gegen Altfragen (Feld vorlesung) aus build/fragen-<fach>.json in die Kopie von Drive übernehmen,
+    solange die Fragen auf Drive den Abgleich noch nicht tragen, und nur, wenn jeder Rang darin ein Thema der Kopie ist.
+    Raus: True, wenn übernommen."""
+    quelle = REPO / 'build' / f'fragen-{fach}.json'
+    vl = json.loads(quelle.read_text('utf-8')).get('vorlesung') if quelle.exists() else None
+    if not vl:
+        return False
+    ziel = FERN / f'fragen-{fach}.json'
+    daten = json.loads(ziel.read_text('utf-8'))
+    if 'vorlesung' in daten:
+        return False
+    # {.. for ..} = Menge der Ränge, | vereinigt zwei Mengen, - zieht ab: Ränge ohne Thema in der Kopie
+    noetig = {r for v in vl['vorlesungen'] for r in v['themen']} | set(vl['nurAltfragen'])
+    fehlt = noetig - {t['rang'] for t in daten['themen']}
+    if fehlt:
+        print(f'   Vorlesung gegen Altfragen aus build/ passt nicht zu {fach} auf Drive, Ränge ohne Thema: '
+              f'{sorted(fehlt)}')
+        return False
+    daten['vorlesung'] = vl
+    ziel.write_text(json.dumps(daten, ensure_ascii=False), 'utf-8')
+    return True
 
 
 def alte_fassung(tag):
@@ -718,6 +783,10 @@ def rundgang(g):
     p.click('.zahnrad')
     p.wait_for_selector('text=Version')
     version = p.locator('text=/^Version /').inner_text()
+    # Tastenhinweis nur am Laptop (Maus, pointer: fine)
+    pruefe(p.locator('.nur-laptop').is_visible() == (g.name == 'laptop'), f'{g.name}: Tastenhinweis falsch sichtbar')
+    g.breite_ok('Einstellungen')
+    g.foto('einstellungen')
     p.click('.kopf .zurueck')
     g.start()
     return version
@@ -911,7 +980,24 @@ def probe_abgeben_pruefen(g, did):
     pruefe(p.locator('.nummer.beantwortet').count() == 3, 'Laptop: Antworten des Handys fehlen')
     p.locator('.nummer').last.click()
     expect(marke).to_have_text('Probeklausur 2 · 30 von 30', timeout=3000)
-    p.locator('.wahl .option').first.click()
+    # Tastatur wie Tippen: 1 wählt die erste Option ohne Lösung; Enter und → geben an der letzten Frage nicht ab.
+    # Angehalten (Frage verdeckt) wählt keine Taste etwas und blättert nicht
+    p.keyboard.press('1')
+    expect(p.locator('.wahl .option').first).to_have_class(re.compile(r'\bgewaehlt\b'), timeout=3000)
+    pruefe(p.locator('.urteil').count() == 0, 'Tasten: Probeklausur zeigt nach 1 die Lösung')
+    p.keyboard.press('Enter')
+    p.keyboard.press('ArrowRight')
+    g.warte(0.6)
+    pruefe(p.locator('.kreis').count() == 0 and marke.inner_text() == 'Probeklausur 2 · 30 von 30', 'Tasten: Enter oder → hat abgegeben')
+    q30 = g.stand('mibi')['proben'][did]['fragen'][29]
+    wahl = g.stand('mibi')['proben'][did]['antworten'].get(q30, {}).get('wahl')
+    p.click('.uhr')
+    for taste in ('2', 'b', 'ArrowLeft', 's', 'k'):
+        p.keyboard.press(taste)
+    g.warte(0.6)
+    pruefe(p.locator('.pause').count() == 1 and marke.inner_text() == 'Probeklausur 2 · 30 von 30', 'Tasten: Pause verlassen oder geblättert')
+    pruefe(g.stand('mibi')['proben'][did]['antworten'].get(q30, {}).get('wahl') == wahl, 'Tasten: Wahl in der Pause')
+    p.click('.pause button:text-is("Weiter")')
     p.click('button:text-is("Abgeben")')
     p.wait_for_selector('.kreis')
     g.warte(1)
@@ -929,6 +1015,14 @@ def probe_abgeben_pruefen(g, did):
     p.locator('.falsch-zeile').first.click()
     expect(marke).to_have_text(f'Probeklausur 2 · {nr} von 30', timeout=3000)
     pruefe(p.locator('.urteil').count() == 1, 'Ende: Frage öffnet ohne Lösung')
+    # Auflösung der Probeklausur: alle Gründe sichtbar, auch mit kompakter Auflösung; → und ← blättern
+    pruefe(p.locator('.grund-klapp').count() == 0, 'Probeklausur-Auflösung: Gründe eingeklappt')
+    if int(nr) < 30:
+        p.keyboard.press('ArrowRight')
+        expect(marke).to_have_text(f'Probeklausur 2 · {int(nr) + 1} von 30', timeout=3000)
+        pruefe(p.locator('.grund-klapp').count() == 0, 'Probeklausur-Auflösung: Gründe eingeklappt (nächste)')
+        p.keyboard.press('ArrowLeft')
+        expect(marke).to_have_text(f'Probeklausur 2 · {nr} von 30', timeout=3000)
     p.click('.kern-knopf')
     p.wait_for_selector('h3:text-is("Kern")')
     g.foto('kern')
@@ -1020,6 +1114,386 @@ def hoehe_und_thema_ende(g, fach, name):
     p.wait_for_selector('.balken')
     p.click('.kopf .zurueck')
     g.start()
+
+
+# ---------- AMBOSS-Links, kompakte Auflösung, Tastatur ----------
+AMBOSS = 'https://next.amboss.com/de/article/'
+
+# Richtige Optionen der angezeigten Frage einer gemischten Runde (✗, ☆) in der Reihenfolge des Bildschirms, wie
+# optionenFuer in app.js: Startwert = Zahl der gültigen Versuche, bevor die Frage gezeigt wurde
+RICHTIG_JS = """async ([fach, rang, nr]) => {
+  const db = await new Promise((ok, err) => { const r = indexedDB.open('altfragen', 1); r.onsuccess = () => ok(r.result); r.onerror = () => err(r.error); });
+  const hol = k => new Promise((ok, err) => { const r = db.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => ok(r.result); r.onerror = () => err(r.error); });
+  const fr = await hol('fragen:' + fach);
+  const f = Kern.vervollstaendigen((await hol('fortschritt:' + fach)) || Kern.leererFortschritt(fach), fach);
+  db.close();
+  const q = fr.daten.themen.find(t => t.rang === rang).fragen.find(x => x.nr === nr);
+  return { typ: q.typ, optionen: Kern.mischen(q.optionen, `${q.id}:${Kern.gueltige(f.versuche[q.id]).length}`).map(o => !!o.richtig) };
+}"""
+
+
+def thema_oeffnen(g, rang):
+    """Aus der Startseite über die Themenliste ins Thema mit diesem Rang."""
+    p = g.page
+    p.click('button:text-is("Themen")')
+    p.wait_for_selector('.balken')
+    zeile = p.locator('.balken').filter(has=p.locator('strong', has_text=re.compile(rf'^{rang}\s*$')))
+    zeile.scroll_into_view_if_needed()
+    zeile.click()
+    p.wait_for_selector('text=1 · Meditricks zum Thema, ganz')
+
+
+def thema_runde_starten(g):
+    """Im Thema die Runde von der ersten Frage an starten."""
+    p = g.page
+    von_vorn = p.locator('button:text-is("Alle von vorn")')
+    if von_vorn.count():
+        von_vorn.click()
+    else:
+        p.locator('section.karte', has_text='3 · Fragen').locator('button.haupt').click()
+    p.wait_for_selector('.kopf .marke')
+
+
+def links_pruefen(g, ort, soll, wo):
+    """Links an ort: Adressen wie aus den Daten, neuer Tab, ohne Opener und Referrer."""
+    links = g.page.locator(ort)
+    ist = [links.nth(i).get_attribute('href') for i in range(links.count())]
+    pruefe(ist == soll, f'{g.name}: {wo} AMBOSS-Links {ist}, erwartet {soll}')
+    for i in range(links.count()):
+        rel = (links.nth(i).get_attribute('rel') or '').split()
+        pruefe(links.nth(i).get_attribute('target') == '_blank' and 'noopener' in rel and 'noreferrer' in rel,
+               f'{g.name}: {wo} AMBOSS-Link ohne neuen Tab, noopener oder noreferrer')
+
+
+def amboss_pruefen(g, fach, name):
+    """Handy: Kapitelnamen im Thema und unter der gelösten Frage sind Links mit der Adresse aus den Daten, unter der
+    Frage erst nach dem Lösen. Die AMBOSS-Zeile ist keine Wischfläche: Wischen von dort wechselt nichts und öffnet
+    nichts, ein Tipp nach einer Bewegung öffnet keinen Link, ein ruhiger Tipp öffnet AMBOSS in einem neuen Tab."""
+    p = g.page
+    daten = json.loads((FERN / f'fragen-{fach}.json').read_text('utf-8'))
+    t = next((t for t in daten['themen'] if len((t.get('m2') or {}).get('kapitel', [])) > 1
+              and all('id' in k for k in t['m2']['kapitel']) and len(t['fragen']) > 1
+              and t['fragen'][0]['typ'] in ('positiv', 'negativ')), None)
+    if not pruefe(t is not None, f'{g.name}: kein Thema mit AMBOSS-IDs in {name}'):
+        return
+    soll = [AMBOSS + k['id'] for k in t['m2']['kapitel']]
+    # AMBOSS selbst nicht aufrufen: Der neue Tab bekommt eine leere Seite
+    g.ctx.route(AMBOSS + '**', lambda r: r.fulfill(status=200, content_type='text/html', body='<p>AMBOSS</p>'))
+    g.fach(name)
+    thema_oeffnen(g, t['rang'])
+    # Nur die Zeile unter dem Titel, nicht die Blueprint-Klappfelder im Kern
+    links_pruefen(g, '#app > .m2-zeile .amboss-link', soll, 'Thema')
+    thema_runde_starten(g)
+    pruefe(p.locator('.amboss').count() == 0, f'{g.name}: AMBOSS-Links vor dem Lösen')
+    irgendwie_beantworten(g)
+    links_pruefen(g, '#app .amboss .amboss-link', soll, 'Frage')
+    marke = p.locator('#app .kopf .marke').inner_text()
+    p.locator('#app .amboss').scroll_into_view_if_needed()
+    mitte = lambda b: (b['x'] + b['width'] / 2, b['y'] + b['height'] / 2)
+    x, y = mitte(p.locator('#app .amboss .amboss-link').first.bounding_box())
+    xl, yl = mitte(p.locator('#app .amboss .amboss-link').last.bounding_box())
+    seiten = len(g.ctx.pages)
+    if not hasattr(g, 'cdp'):
+        g.cdp = g.ctx.new_cdp_session(p)
+    # Wischen vom letzten Link aus nach links (dort wäre eine nächste Frage): keine andere Frage, kein neuer Tab,
+    # die Karte steht
+    wischen(g, xl, yl, max(xl - 200, 40), yl)
+    g.warte(0.8)
+    pruefe(p.locator('#app .kopf .marke').inner_text() == marke and len(g.ctx.pages) == seiten
+           and p.evaluate("document.getElementById('app').style.transform") == '', f'{g.name}: Wischen vom AMBOSS-Link wirkt')
+    # Finger setzt auf dem Link auf, bewegt sich 20 px und hebt ab: Ein Klick, den der Browser danach noch schickt,
+    # öffnet nichts (dispatchEvent gibt false zurück, wenn der Schutz den Klick verhindert)
+    offen = p.evaluate("""() => {
+      const a = document.querySelector('#app .amboss .amboss-link');
+      const r = a.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const zeiger = (art, dx, knoepfe) => a.dispatchEvent(new PointerEvent(art, { bubbles: true, isPrimary: true, pointerId: 77, pointerType: 'touch', clientX: x + dx, clientY: y, buttons: knoepfe }));
+      zeiger('pointerdown', 0, 1); zeiger('pointermove', 20, 1); zeiger('pointerup', 20, 0);
+      return a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: x + 20, clientY: y }));
+    }""")
+    g.warte(0.5)
+    pruefe(not offen and len(g.ctx.pages) == seiten, f'{g.name}: Tipp nach einer Bewegung öffnet den AMBOSS-Link')
+    # Ruhiger Tipp: neuer Tab mit der Adresse des ersten Kapitels, die Frage bleibt stehen
+    try:
+        with g.ctx.expect_page(timeout=5000) as neu:
+            p.touchscreen.tap(x, y)
+        pruefe(neu.value.url == soll[0], f'{g.name}: AMBOSS-Tab öffnet {neu.value.url}')
+        neu.value.close()
+    except Exception:
+        pruefe(False, f'{g.name}: ruhiger Tipp auf den AMBOSS-Link öffnet keinen Tab')
+    pruefe(p.locator('#app .kopf .marke').inner_text() == marke, f'{g.name}: AMBOSS-Tipp hat die Frage gewechselt')
+    # Kernfakten ohne Altfrage in der Themenliste: ein Link je Kapitel mit gültiger ID, ohne ID nur der Name
+    for _ in range(2):
+        p.click('.kopf .zurueck')
+    p.wait_for_selector('.balken')
+    hrefs = p.eval_on_selector_all('.amboss-link', 'xs => xs.map(a => a.getAttribute("href"))')
+    ohne = sum(1 for x in daten.get('ohneAltfrage', []) for k in (x.get('m2') or {}).get('kapitel', [])
+               if isinstance(k.get('id'), str) and re.fullmatch(r'[A-Za-z0-9_-]{3,16}', k['id']))
+    pruefe(len(hrefs) == ohne and all(re.fullmatch(re.escape(AMBOSS) + r'[A-Za-z0-9_-]{3,16}', h) for h in hrefs),
+           f'{g.name}: Themenliste mit {len(hrefs)} AMBOSS-Links statt {ohne} oder ungültiger Adresse')
+    p.click('.kopf .zurueck')
+    g.start()
+
+
+# ---------- Vorlesung gegen Altfragen ----------
+# Texte einer Liste von Knoten, ohne Leerraum außen
+TEXTE_JS = 'xs => xs.map(x => x.textContent.trim())'
+
+
+def vorlesung_pruefen(g):
+    """Knopf „Vorlesung ›“ am Ende der Themenliste genau bei Fächern mit Abgleich (MiBi ja, Innere laut Daten).
+    Der Bildschirm zeigt Urteil, Themen nur in Altfragen und je Vorlesung ein Klappfeld wie in den Daten. Ein Rang
+    in einem Feld weiter unten öffnet sein Thema, die Zurück-Geste führt auf dieselbe Höhe zurück und das Feld ist
+    noch offen (der Tipp hat es nicht umgeklappt); ein Thema nur in Altfragen öffnet ebenso, ‹ führt zurück bis zur
+    Startseite. Der Lernstand bleibt dabei unverändert. Endet auf der Startseite von MiBi."""
+    p = g.page
+    daten = json.loads((FERN / 'fragen-mibi.json').read_text('utf-8'))
+    vl = daten.get('vorlesung')
+    if not pruefe(vl is not None, f'{g.name}: MiBi ohne Vorlesung gegen Altfragen in den Daten'):
+        return
+    titel = {t['rang']: t['titel'] for t in daten['themen']}
+    vorher = g.stand('mibi')
+    # Innere: Knopf nur, wenn seine Daten den Abgleich tragen
+    innere = 'vorlesung' in json.loads((FERN / 'fragen-innere.json').read_text('utf-8'))
+    g.fach('Innere Teil 1')
+    p.click('button:text-is("Themen")')
+    p.wait_for_selector('.balken')
+    pruefe(p.locator('.vorlesung-knopf').count() == int(innere), f'{g.name}: Knopf Vorlesung in Innere falsch')
+    p.click('.kopf .zurueck')
+    g.start()
+    g.fach('MiBi Teil 1')
+    p.click('button:text-is("Themen")')
+    p.wait_for_selector('.balken')
+    knopf = p.locator('.vorlesung-knopf')
+    if not pruefe(knopf.count() == 1, f'{g.name}: Knopf Vorlesung fehlt in MiBi'):
+        p.click('.kopf .zurueck')
+        g.start()
+        return
+    # Ganz unten: danach kommt nur die Statuszeile
+    pruefe(p.evaluate("document.querySelector('.vorlesung-knopf').nextElementSibling.id === 'status'"),
+           f'{g.name}: Knopf Vorlesung nicht am Ende der Themenliste')
+    knopf.scroll_into_view_if_needed()
+    knopf.click()
+    p.wait_for_selector('details.vl')
+    expect(p.locator('.kopf h2')).to_have_text('MiBi Teil 1: Vorlesung')
+    g.warte()
+    g.breite_ok('Vorlesung')
+    pruefe(p.eval_on_selector_all('.vl-urteil p', TEXTE_JS) == vl['urteil'].split('\n'),
+           f'{g.name}: Urteil weicht von den Daten ab')
+    pruefe(p.eval_on_selector_all('table.rang .thema-knopf', TEXTE_JS) == [titel[r] for r in vl['nurAltfragen']],
+           f'{g.name}: Themen nur in Altfragen weichen von den Daten ab')
+    # Je Klappfeld Titel, Abdeckung und Ränge wie in den Daten, alle zu Beginn zu
+    ist = p.eval_on_selector_all('details.vl', '''ds => ds.map(d => ({ titel: d.querySelector('.vl-titel').textContent,
+      abdeckung: d.querySelector('.vl-abdeckung').textContent, open: d.open,
+      raenge: [...d.querySelectorAll('.vl-rang')].map(b => Number(b.textContent)) }))''')
+    soll = [{'titel': v['titel'], 'abdeckung': v['abdeckung'], 'open': False, 'raenge': v['themen']}
+            for v in vl['vorlesungen']]
+    pruefe(ist == soll, f'{g.name}: Klappfelder der Vorlesungen weichen von den Daten ab')
+    # Letztes Feld mit Stichpunkten und Themen, damit die Höhe beim Zurückkehren zählt; über den Titel aufklappen.
+    # Stichpunkte wie in den Daten, als Text so, wie die App Markdown einer Zeile zeigt
+    i = next((k for k, v in reversed(list(enumerate(vl['vorlesungen']))) if v['neu'] and v['themen']), None)
+    if not pruefe(i is not None, f'{g.name}: keine Vorlesung mit Stichpunkten und Themen'):
+        p.click('.kopf .zurueck')
+        p.wait_for_selector('.vorlesung-knopf')
+        p.click('.kopf .zurueck')
+        g.start()
+        return
+    feld = p.locator('details.vl').nth(i)
+    feld.locator('.vl-titel').scroll_into_view_if_needed()
+    feld.locator('.vl-titel').click()
+    g.warte()
+    pruefe(feld.evaluate('d => d.open'), f'{g.name}: Klappfeld öffnet nicht')
+    soll_neu = p.evaluate('xs => xs.map(s => Markdown.inline(Markdown.zeile(s), document).textContent)',
+                          vl['vorlesungen'][i]['neu'])
+    pruefe(feld.locator('.vl-neu li').evaluate_all(TEXTE_JS) == [x.strip() for x in soll_neu],
+           f'{g.name}: Stichpunkte weichen von den Daten ab')
+    # Rang antippen öffnet sein Thema; die Zurück-Geste führt auf dieselbe Höhe zurück, das Feld ist noch offen
+    rang = vl['vorlesungen'][i]['themen'][0]
+    y0 = p.evaluate('window.scrollY')
+    feld.locator('.vl-rang').first.click()
+    p.wait_for_selector('text=1 · Meditricks zum Thema, ganz')
+    pruefe(p.locator('.kopf h2').inner_text() == f'{rang} · {titel[rang]}',
+           f'{g.name}: Rang {rang} öffnet ein anderes Thema')
+    p.go_back()
+    p.wait_for_selector('details.vl')
+    expect(p.locator('.kopf h2')).to_have_text('MiBi Teil 1: Vorlesung')
+    g.warte(0.8)
+    pruefe(p.locator('details.vl').nth(i).evaluate('d => d.open'), f'{g.name}: Klappfeld nach Thema und zurück zu')
+    y1 = p.evaluate('window.scrollY')
+    pruefe(y0 > 0 and abs(y1 - y0) <= 2, f'{g.name}: Vorlesung nach Thema und zurück auf Höhe {y1} statt {y0}')
+    # Thema nur in Altfragen antippen öffnet es, ‹ führt zurück
+    if vl['nurAltfragen']:
+        r = vl['nurAltfragen'][0]
+        p.locator('table.rang .thema-knopf').first.scroll_into_view_if_needed()
+        p.locator('table.rang .thema-knopf').first.click()
+        p.wait_for_selector('text=1 · Meditricks zum Thema, ganz')
+        pruefe(p.locator('.kopf h2').inner_text() == f'{r} · {titel[r]}',
+               f'{g.name}: Thema nur in Altfragen öffnet ein anderes')
+        p.click('.kopf .zurueck')
+        p.wait_for_selector('details.vl')
+        expect(p.locator('.kopf h2')).to_have_text('MiBi Teil 1: Vorlesung')
+    # ‹ zur Themenliste und weiter zur Startseite
+    p.click('.kopf .zurueck')
+    p.wait_for_selector('.vorlesung-knopf')
+    p.click('.kopf .zurueck')
+    g.start()
+    pruefe(g.stand('mibi') == vorher, f'{g.name}: Vorlesung hat den Lernstand verändert')
+
+
+def kompakt_pruefen(g, fach, name):
+    """Laptop: Standard aus, dann im Zahnrad an. Richtig im Thema: Gründe nur an den richtigen Optionen, „Alle Gründe“
+    klappt die übrigen auf und zu, ein Neuaufbau (Stern) behält den Stand. Falsch und in der ✗-Runde: alle Gründe.
+    Dazu zwei Tastenfälle: Enter nach einem Mausklick geht weiter, gehaltenes → bleibt an der letzten Frage stehen."""
+    p = g.page
+    daten = json.loads((FERN / f'fragen-{fach}.json').read_text('utf-8'))
+
+    def ohne_grund_sichtbar(q):
+        # Gründe, die nach richtiger Antwort eingeklappt sind: Optionen, die nicht anzukreuzen sind, mit Grund
+        # (bei negativ gestellten Fragen steht auch ohne Grund ✓/✗)
+        return sum(1 for o in q['optionen'] if not o['richtig'] and (o.get('w') or q['typ'] == 'negativ'))
+    t = next((t for t in daten['themen'] if len(t['fragen']) > 1 and all(q['typ'] in ('positiv', 'negativ') for q in t['fragen'][:2])
+              and ohne_grund_sichtbar(t['fragen'][0])), None)
+    if not pruefe(t is not None, f'{g.name}: kein Thema für die kompakte Auflösung in {name}'):
+        return
+    q0, q1 = t['fragen'][0], t['fragen'][1]
+    flaggen = lambda q: {'typ': q['typ'], 'optionen': [bool(o['richtig']) for o in q['optionen']]}
+    g.fach(name)
+    # Standard aus: richtig beantwortet, alle Gründe offen
+    thema_oeffnen(g, t['rang'])
+    thema_runde_starten(g)
+    beantworten(g, flaggen(q0), True, 'kompakt aus')
+    pruefe(p.locator('.grund-klapp').count() == 0 and p.locator('.gruende-knopf').count() == 0, f'{g.name}: kompakt ohne Einstellung')
+    for _ in range(3):
+        p.click('.kopf .zurueck')
+    g.start()
+    # Einschalten, gespeichert im Gerät
+    p.click('.zahnrad')
+    schalter = p.locator('.schalter input')
+    pruefe(not schalter.is_checked(), f'{g.name}: kompakte Auflösung nicht standardmäßig aus')
+    schalter.click()
+    pruefe(json.loads(p.evaluate("localStorage.getItem('altfragen_einstellungen')") or '{}').get('kompakt') is True,
+           f'{g.name}: kompakte Auflösung nicht gespeichert')
+    p.click('.kopf .zurueck')
+    g.start()
+    # Richtig: nur der Grund der Lösung, die übrigen mit Höhe 0; „Alle Gründe“ klappt auf, Stern behält es, wieder zu
+    thema_oeffnen(g, t['rang'])
+    thema_runde_starten(g)
+    beantworten(g, flaggen(q0), True, 'kompakt richtig')
+    klapp = p.locator('.grund-klapp')
+    knopf = p.locator('.gruende-knopf')
+    pruefe(klapp.count() == ohne_grund_sichtbar(q0) and knopf.count() == 1, f'{g.name}: kompakt {klapp.count()} eingeklappt statt {ohne_grund_sichtbar(q0)}')
+    hoehe = lambda: klapp.first.evaluate('e => e.getBoundingClientRect().height')
+    pruefe(hoehe() < 1 and knopf.get_attribute('aria-expanded') == 'false', f'{g.name}: eingeklappter Grund sichtbar')
+    knopf.click()
+    g.warte(0.6)
+    pruefe(hoehe() > 5 and knopf.get_attribute('aria-expanded') == 'true', f'{g.name}: „Alle Gründe“ klappt nicht auf')
+    sterne = p.locator('#app .stern').get_attribute('aria-pressed')
+    p.click('#app .stern')
+    p.click('#app .stern')
+    pruefe(p.locator('#app .stern').get_attribute('aria-pressed') == sterne and p.locator('.wahl.gruende-offen').count() == 1,
+           f'{g.name}: „Alle Gründe“ nach dem Stern wieder zu')
+    p.locator('.gruende-knopf').click()
+    g.warte(0.6)
+    pruefe(p.locator('.gruende-knopf').get_attribute('aria-expanded') == 'false' and hoehe() < 1, f'{g.name}: „Alle Gründe“ klappt nicht zu')
+    g.foto('kompakt')
+    # Enter nach einem Mausklick auf „Alle Gründe“ geht weiter, statt den Knopf noch einmal auszulösen
+    p.locator('.gruende-knopf').click()
+    p.keyboard.press('Enter')
+    try:
+        expect(p.locator('.kopf .marke')).to_contain_text(f'Frage {q1["nr"]} von', timeout=3000)
+    except AssertionError:
+        pruefe(False, f'{g.name}: Enter nach Klick auf „Alle Gründe“ geht nicht weiter')
+        p.click('button:text-is("Weiter ›")')
+    # Falsch: alle Gründe
+    beantworten(g, flaggen(q1), False, 'kompakt falsch')
+    pruefe(p.locator('.grund-klapp').count() == 0, f'{g.name}: Gründe nach falscher Antwort eingeklappt')
+    # Gehaltenes → (Tastenwiederholung) läuft bis zur letzten Frage und bleibt dort, ohne „Fertig“ auszulösen
+    p.keyboard.press('ArrowLeft')
+    expect(p.locator('.kopf .marke')).to_contain_text(f'Frage {q0["nr"]} von', timeout=3000)
+    for _ in range(3 * len(t['fragen'])):
+        p.keyboard.down('ArrowRight')
+        g.warte(0.1)
+    p.keyboard.up('ArrowRight')
+    g.warte(0.5)
+    pruefe(p.locator('.leiste.unten .weiter-knopf.letzte').count() == 1
+           and f'Frage {t["fragen"][-1]["nr"]} von' in p.locator('.kopf .marke').inner_text(),
+           f'{g.name}: gehaltenes → nicht an der letzten Frage stehen geblieben')
+    p.click('.kopf .zurueck')
+    p.wait_for_selector('text=1 · Meditricks zum Thema, ganz')
+    # ✗-Runde des Themas: die erste Frage mit Optionen richtig beantworten, alle Gründe bleiben sichtbar
+    p.click('button.zahl[title="Je falsch"]')
+    for _ in range(6):
+        m = re.match(r'^(\d+) · Frage (\d+)', p.locator('#app .kopf .marke').inner_text())
+        q = p.evaluate(RICHTIG_JS, [fach, int(m.group(1)), int(m.group(2))])
+        if q['optionen']:
+            beantworten(g, q, True, '✗ kompakt')
+            pruefe(p.locator('.grund-klapp').count() == 0, f'{g.name}: Gründe in der ✗-Runde eingeklappt')
+            break
+        if not p.locator('button:text-is("Weiter ›")').count():
+            break
+        vorher = p.locator('#app .kopf .marke').inner_text()
+        p.click('button:text-is("Weiter ›")')
+        expect(p.locator('#app .kopf .marke')).not_to_have_text(vorher, timeout=3000)
+    for _ in range(3):
+        p.click('.kopf .zurueck')
+    g.start()
+
+
+def tasten_pruefen(g, fach, name):
+    """Laptop, im Marathon: Zifferntaste und Buchstabe wählen wie ein Tipp (Mehrfachauswahl, Enter prüft), mit Strg
+    nichts, s schaltet den Stern, k öffnet den Kern, → und Enter und Leertaste gehen weiter, ← zurück."""
+    p = g.page
+    g.fach(name)
+    s = g.stand(fach)
+    if not pruefe(len(s['offen']) >= 3, f'{g.name}: zu wenig offene Fragen für die Tasten in {name}'):
+        return
+    p.click('button.marathon')
+    marke = p.locator('.kopf .marke')
+    stelle = lambda k: f' · {s["erledigt"] + k}/{s["gesamt"]}'
+    expect(marke).to_contain_text(stelle(1), timeout=3000)
+
+    def mit_tasten(q, zeichen, wo):
+        # Richtige Optionen über ihre Taste; mehrere richtig: alle wählen, dann Enter; offene Frage: nur weiter
+        ja = [i for i, r in enumerate(q['optionen']) if r]
+        if not ja:
+            return False
+        if len(ja) == 1:
+            p.keyboard.press('Control+' + zeichen[ja[0]])
+            g.warte(0.3)
+            pruefe(p.locator('.urteil').count() == 0, f'{g.name}: Strg+Taste hat gewählt ({wo})')
+        for i in ja:
+            p.keyboard.press(zeichen[i])
+        if len(ja) > 1:
+            p.keyboard.press('Enter')
+        try:
+            expect(p.locator('.urteil')).to_have_text('Richtig', timeout=3000)
+        except AssertionError:
+            pruefe(False, f'{g.name}: Tasten {wo}: nicht richtig beantwortet')
+        return True
+    beantwortet = mit_tasten(s['offen'][0], '123456789', 'Ziffern')
+    if beantwortet:
+        # s zweimal: Stern um und zurück; k: Kern, ‹ zurück zur Frage
+        vorher = p.locator('#app .stern').get_attribute('aria-pressed')
+        p.keyboard.press('s')
+        expect(p.locator('#app .stern')).not_to_have_attribute('aria-pressed', vorher, timeout=3000)
+        p.keyboard.press('s')
+        expect(p.locator('#app .stern')).to_have_attribute('aria-pressed', vorher, timeout=3000)
+        p.keyboard.press('k')
+        p.wait_for_selector('h3:text-is("Kern")')
+        p.click('.kopf .zurueck')
+        expect(marke).to_contain_text(stelle(1), timeout=3000)
+    p.keyboard.press('ArrowRight')
+    expect(marke).to_contain_text(stelle(2), timeout=3000)
+    beantwortet += mit_tasten(s['offen'][1], 'abcdefghi', 'Buchstaben')
+    p.keyboard.press('ArrowLeft')
+    expect(marke).to_contain_text(stelle(1), timeout=3000)
+    p.keyboard.press('Enter')
+    expect(marke).to_contain_text(stelle(2), timeout=3000)
+    p.keyboard.press(' ')
+    expect(marke).to_contain_text(stelle(3), timeout=3000)
+    p.click('.kopf .zurueck')
+    g.start()
+    pruefe(len(g.stand(fach)['versuche']) == len(s['versuche']) + beantwortet, f'{g.name}: Tasten buchten nicht genau {beantwortet} Antworten')
 
 
 def main():
@@ -1117,6 +1591,10 @@ def main():
             if art == 'handy':
                 wischen_pruefen(g, kreuzen[0]['id'], kreuzen[0]['name'])
                 print('   Wischen ok' if not FEHLER else f'   Wischen ({len(FEHLER)} Fehler bisher)')
+                # AMBOSS-Links am liebsten in Innere, dort auch an Kernfakten ohne Altfrage
+                a = next((f for f in kreuzen if f['id'] == 'innere'), kreuzen[0])
+                amboss_pruefen(g, a['id'], a['name'])
+                print('   AMBOSS-Links ok' if not FEHLER else f'   AMBOSS-Links ({len(FEHLER)} Fehler bisher)')
                 wischen_dauer(g, kreuzen[-1]['id'], kreuzen[-1]['name'])
                 print('   Dauerwischen ok' if not FEHLER else f'   Dauerwischen ({len(FEHLER)} Fehler bisher)')
                 zuruecksetzen_pruefen(g, kreuzen[0]['id'], kreuzen[0]['name'])
@@ -1126,9 +1604,15 @@ def main():
                 if did:
                     probe_pruefen(g, did)
                     print('   Probeklausur ok' if not FEHLER else f'   Probeklausur ({len(FEHLER)} Fehler bisher)')
-            elif did:
-                probe_abgeben_pruefen(g, did)
-                print('   Abgabe ok' if not FEHLER else f'   Abgabe ({len(FEHLER)} Fehler bisher)')
+            else:
+                # Kompakte Auflösung bleibt danach an, so läuft auch die Abgabe der Probeklausur damit
+                kompakt_pruefen(g, kreuzen[0]['id'], kreuzen[0]['name'])
+                print('   Kompakte Auflösung ok' if not FEHLER else f'   Kompakte Auflösung ({len(FEHLER)} Fehler bisher)')
+                tasten_pruefen(g, kreuzen[0]['id'], kreuzen[0]['name'])
+                print('   Tasten ok' if not FEHLER else f'   Tasten ({len(FEHLER)} Fehler bisher)')
+                if did:
+                    probe_abgeben_pruefen(g, did)
+                    print('   Abgabe ok' if not FEHLER else f'   Abgabe ({len(FEHLER)} Fehler bisher)')
             g.fach('MiBi Teil 1')
             g.page.click('button.marathon')
             g.foto('frage')
@@ -1137,6 +1621,8 @@ def main():
             if 'mibi' in [f['id'] for f in kreuzen]:
                 marathon_bis_ende(g, 'mibi', 'MiBi Teil 1', beantworten_alle=(name == 'laptop'))
             rundgang(g)
+            vorlesung_pruefen(g)
+            print('   Vorlesung ok' if not FEHLER else f'   Vorlesung ({len(FEHLER)} Fehler bisher)')
             abgleichen(g, faecher, 'Abgleich')
             vorher = {f['id']: set(g.stand(f['id'])['versuche']) for f in faecher}
             g.page.reload()
