@@ -803,7 +803,7 @@ def meditricks_einbauen(fach, daten, quelle, fehler):
     "rand", "alt"}], sichere zuerst, sonst in Reihenfolge der Quelle; 'gesehen', 'rand' (= unsicher) und 'alt' nur,
     wenn wahr; dazu 'meditricksStand' = Datum der Zuordnung. In 'fehler' landen: Rang ohne Thema, abweichender
     Thementitel (die Ränge wären verrutscht), Video ohne Titel, Adresse außerhalb von meditricks.de, unbekannter
-    Stand oder Sicherheit, Dauer keine ganze Zahl, Datum der Zuordnung fehlt.
+    Stand oder Sicherheit, Dauer keine ganze Zahl, Rang doppelt, Datum der Zuordnung fehlt.
     """
     vorher = len(fehler)
     eintrag = (quelle.get('faecher') or {}).get(fach) if isinstance(quelle, dict) else None
@@ -811,25 +811,35 @@ def meditricks_einbauen(fach, daten, quelle, fehler):
         fehler.append(f'Meditricks: keine Themenliste für {fach!r}')
         return 0
     themen = {t['rang']: t for t in daten['themen']}
-    neu = {}
+    neu, gesehen_raenge = {}, set()
     for z in eintrag['themen']:
         rang = z.get('rang') if isinstance(z, dict) else None
-        t = themen.get(rang)
+        # Nur ganze Zahlen als Rang; bool ist in Python auch int, deshalb eigens ausgeschlossen
+        t = themen.get(rang) if isinstance(rang, int) and not isinstance(rang, bool) else None
         if t is None:
             fehler.append(f'Meditricks: kein Thema mit Rang {rang!r}')
             continue
+        if rang in gesehen_raenge:
+            fehler.append(f'Meditricks: Rang {rang} doppelt')
+            continue
+        gesehen_raenge.add(rang)
         if z.get('titel') != t['titel']:
             fehler.append(f'Meditricks Thema {rang}: Titel {z.get("titel")!r} statt {t["titel"]!r}')
             continue
         videos = []
-        for m in z.get('meditricks') or []:
+        liste = z.get('meditricks') or []
+        if not isinstance(liste, list):
+            fehler.append(f'Meditricks Thema {rang}: meditricks ist keine Liste')
+            continue
+        for m in liste:
             ort = f'Meditricks Thema {rang}'
             titel = m.get('titel') if isinstance(m, dict) else None
             if not isinstance(titel, str) or not titel.strip():
                 fehler.append(f'{ort}: Video ohne Titel')
                 continue
             ort = f'{ort}, {titel!r}'
-            adresse = MEDITRICKS_ADRESSE.fullmatch(m.get('url') or '')
+            url = m.get('url')
+            adresse = MEDITRICKS_ADRESSE.fullmatch(url) if isinstance(url, str) else None
             dauer = m.get('dauer_min')
             if not adresse:
                 fehler.append(f'{ort}: Adresse {m.get("url")!r} nicht nach {MEDITRICKS_ADRESSE.pattern}')
@@ -860,7 +870,7 @@ def meditricks_einbauen(fach, daten, quelle, fehler):
     daten['meditricksStand'] = stand
     for rang, videos in neu.items():
         themen[rang]['meditricks'] = videos
-    return len(themen) - len({z['rang'] for z in eintrag['themen']})
+    return len(themen) - len(gesehen_raenge)
 
 
 # ---------- Ablauf ----------

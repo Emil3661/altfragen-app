@@ -534,6 +534,14 @@ class Meditricks(unittest.TestCase):
         rang = self.quelle(self.video())
         rang['faecher']['test']['themen'][1]['rang'] = 9
         faelle['Rang ohne Thema'] = rang
+        doppelt = self.quelle(self.video())
+        doppelt['faecher']['test']['themen'][1] = {**doppelt['faecher']['test']['themen'][0]}
+        faelle['Rang doppelt'] = doppelt
+        faelle['Adresse keine Zeichenkette'] = self.quelle(self.video(url=42))
+        faelle['Rang keine Zahl'] = {**self.quelle(), 'faecher': {'test': {'themen': [{'rang': [1], 'titel': 'Obst'}]}}}
+        keine_liste = self.quelle()
+        keine_liste['faecher']['test']['themen'][0]['meditricks'] = 5
+        faelle['meditricks keine Liste'] = keine_liste
         for name, quelle in faelle.items():
             with self.subTest(name):
                 d, fehler, _ = self.bauen_mit(quelle)
