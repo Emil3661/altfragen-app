@@ -577,9 +577,10 @@ def kernfakten_lesen(text, fehler):
 AMBOSS_ID = re.compile(r'[A-Za-z0-9_-]{3,16}')
 
 def m2_marke(m, ort, fehler):
-    """Marke {wert, skala, quelle, warum, kapitel?, kein?} aus einem Eintrag der M2-Datei; passt ein Wert nicht zur
+    """Marke {wert, skala, quelle, warum, kapitel?, links?, kein?} aus einem Eintrag der M2-Datei; passt ein Wert nicht zur
     Skala: None und ein Eintrag in 'fehler'. 'kapitel' (je AMBOSS-Kapitel Titel, Wert und, falls vorhanden, die
-    Artikel-ID für den Link in der App) und 'kein' (Einschätzung „kein M2“) stehen nur, wenn die Quelle sie hat.
+    Artikel-ID für den Link in der App), 'links' (Kapitel ohne IMPPact bei geschätztem Wert, Titel und ID) und 'kein'
+    (Einschätzung „kein M2“) stehen nur, wenn die Quelle sie hat.
     Eine ID, die nicht AMBOSS_ID entspricht, ist ein Fehler."""
     skala, wert = m.get('skala'), m.get('wert')
     kapitel = m.get('kapitel')
@@ -602,11 +603,20 @@ def m2_marke(m, ort, fehler):
     if falsch:
         fehler.append(f'{ort}: AMBOSS-ID {falsch[0]!r} hat nicht die Form {AMBOSS_ID.pattern}')
         return None
+    # Kapitel ohne IMPPact, nur als Link: Titel und gültige ID, nur bei geschätztem Wert (sonst stehen sie in kapitel)
+    links = m.get('links')
+    if links is not None and not (isinstance(links, list) and m.get('quelle') == 'Einschätzung' and all(
+            isinstance(k, dict) and isinstance(k.get('titel'), str) and k['titel'].strip()
+            and isinstance(k.get('id'), str) and AMBOSS_ID.fullmatch(k['id']) for k in links)):
+        fehler.append(f'{ort}: links nur bei Einschätzung, je Kapitel Titel und AMBOSS-ID')
+        return None
     marke = {'wert': wert, 'skala': skala, 'quelle': m.get('quelle', ''), 'warum': m.get('warum', '')}
     if kapitel:
         # {**a, **b} vereinigt zwei Dictionaries; die ID kommt nur hinzu, wenn die Quelle sie hat
         marke['kapitel'] = [{'titel': k['titel'], 'wert': k['wert'], **({'id': k['id']} if 'id' in k else {})}
                             for k in kapitel]
+    if links:
+        marke['links'] = [{'titel': k['titel'].strip(), 'id': k['id']} for k in links]
     if m.get('kein') is True:
         marke['kein'] = True
     return marke

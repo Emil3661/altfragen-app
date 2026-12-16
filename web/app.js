@@ -6,7 +6,7 @@
   const M = Markdown;
   const D = Drive;
   const BEREICH = 'https://www.googleapis.com/auth/drive.file';
-  const VERSION = '1.27';
+  const VERSION = '1.28';
 
   // ---------- Ablage im Browser (IndexedDB) ----------
   // Schlüssel-Wert-Speicher: konfig, fragen:<fach>, fortschritt:<fach>. Größer als localStorage erlaubt.
@@ -780,8 +780,9 @@
     const adresse = K.ambossAdresse(k.id);
     return adresse ? el('a', { class: 'amboss-link', href: adresse, target: '_blank', rel: 'noopener noreferrer', text: k.titel }) : k.titel;
   }
-  // Kapitel eines Themas mit gültiger AMBOSS-ID, höchster IMPPact zuerst wie in den Daten
-  const ambossKapitel = t => ((t.m2 && t.m2.kapitel) || []).filter(k => K.ambossAdresse(k.id));
+  // Kapitel eines Themas mit gültiger AMBOSS-ID, höchster IMPPact zuerst wie in den Daten, danach Kapitel ohne
+  // IMPPact (links, nur bei geschätztem Wert)
+  const ambossKapitel = t => [...((t.m2 && t.m2.kapitel) || []), ...((t.m2 && t.m2.links) || [])].filter(k => K.ambossAdresse(k.id));
 
   // Zeile im Thema und im Blueprint-Klappfeld: Punkte und Name, dazu die AMBOSS-Kapitel (ab zwei je mit eigenen
   // Punkten) oder bei geschätzten Werten der Grund. Kapitelnamen mit ID sind Links zum Artikel; bei genau einem
@@ -797,6 +798,8 @@
     } else if (m.warum) {
       teile.push(` · ${m2Geschaetzt(m) ? 'geschätzt, ' : ''}${m.warum}`);
     }
+    // Kapitel ohne IMPPact bei geschätztem Wert: nur Links, ohne Punkte. filter wirft Einträge ohne gültige ID raus
+    for (const k of (m.links || []).filter(k => K.ambossAdresse(k.id))) teile.push(' · ', ambossLink(k));
     return el('p', { class: 'unter klein0 m2-zeile' }, ...teile);
   }
 
