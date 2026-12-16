@@ -1026,8 +1026,9 @@
     if (t.m2) teile.push(m2Zeile(t));
     teile.push(schritteZeile(st));
 
-    // 1 Meditricks
+    // 1 Meditricks: passende Videos als Links, Videos nur am Rand des Themas eingeklappt darunter
     teile.push(el('section', { class: 'karte' }, el('h3', { text: '1 · Meditricks zum Thema, ganz' }),
+      ...meditricksListe(t),
       st.meditricks
         ? el('div', { class: 'leiste' }, erledigt('meditricks', st.meditricks === 'keins' ? 'Gibt es nicht' : 'Gesehen'), knopf('Zurücksetzen', () => setze('meditricks', null), 'leise'))
         : el('div', { class: 'leiste' }, knopf('Gesehen', () => setze('meditricks', 'ja')), knopf('Gibt es nicht', () => setze('meditricks', 'keins')))));
@@ -1052,6 +1053,27 @@
     if (ls) fr.append(el('a', { class: 'verweis klein', href: `https://docs.google.com/document/d/${encodeURIComponent(ls)}/edit?rtpof=true`, target: '_blank', rel: 'noopener', text: 'Lernskript in Google Docs öffnen' }));
     teile.push(fr);
     teile.push(statusZeile());
+    return teile;
+  }
+
+  // Meditricks-Videos eines Themas aus den Fragendaten: sichere als Liste, Videos mit nur Randbezug in einem
+  // Klappfeld. Jede Zeile öffnet das Video in einem neuen Tab, rechts ✓ (laut Meditricks gesehen) und die Minuten.
+  // Ohne Video ein Satz, aber nur, wenn die Daten eine Zuordnung tragen (meditricksStand), sonst nichts
+  function meditricksListe(t) {
+    const videos = (t.meditricks || []).filter(v => K.meditricksAdresse(v.slug));
+    const zeile = v => el('a', { class: 'mt-video', href: K.meditricksAdresse(v.slug), target: '_blank', rel: 'noopener noreferrer' },
+      el('span', { class: 'mt-titel', text: v.titel + (v.alt ? ' · ältere Fassung' : '') }),
+      el('span', { class: 'mt-info' }, v.gesehen ? el('span', { class: 'mt-ok', text: '✓ ' }) : null, v.min ? `${v.min} min` : ''));
+    const sicher = videos.filter(v => !v.rand);
+    const rand = videos.filter(v => v.rand);
+    const teile = [];
+    if (sicher.length) teile.push(el('div', { class: 'mt-liste' }, ...sicher.map(zeile)));
+    if (rand.length) teile.push(el('details', { class: 'mehr' }, el('summary', { text: `${sicher.length ? 'Am Rand' : 'Nur am Rand'} (${rand.length})` }), el('div', { class: 'mt-liste' }, ...rand.map(zeile))));
+    // Datum der Zuordnung, nur in der Form JJJJ-MM-TT
+    const stand = /^\d{4}-\d{2}-\d{2}$/.test(fach().daten.meditricksStand || '') ? fach().daten.meditricksStand : null;
+    if (!videos.length && stand) teile.push(el('p', { class: 'unter klein', text: 'Kein passendes Video bei Meditricks.' }));
+    // Stand als Tag.Monat. aus JJJJ-MM-TT, nur wenn ein ✓ zu sehen ist
+    if (videos.some(v => v.gesehen) && stand) teile.push(el('p', { class: 'unter klein0', text: `✓ gesehen laut Meditricks, Stand ${stand.slice(8, 10)}.${stand.slice(5, 7)}.` }));
     return teile;
   }
 

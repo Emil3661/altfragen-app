@@ -247,6 +247,15 @@ test('AMBOSS-Adresse: nur gültige IDs, sonst null', () => {
   }
 });
 
+// Meditricks-Link nur mit einem Slug in der Form aus bauen.py, immer auf www.meditricks.de
+test('Meditricks-Adresse: nur gültige Slugs, sonst null', () => {
+  assert.strictEqual(K.meditricksAdresse('mittelohr-3-otitis-media'), 'https://www.meditricks.de/mittelohr-3-otitis-media/');
+  assert.strictEqual(K.meditricksAdresse('hepatitis_c'), 'https://www.meditricks.de/hepatitis_c/');
+  for (const x of ['a', 'x'.repeat(81), 'Abc', 'a/b', '../x', 'abc?x=1', 'abc def', 'äbc', 'abc\n', '', null, undefined, 12345, {}]) {
+    assert.strictEqual(K.meditricksAdresse(x), null, String(x));
+  }
+});
+
 // ---------- Stern ----------
 const appVersuch = (id, zeit, wahl, merkmale = {}) => ({ id, zeit, wahl, unsicher: false, falsch: false, quelle: 'app', geaendert: zeit, geloescht: null, ...merkmale });
 const stern = (wert, zeit) => ({ wert, zeit });

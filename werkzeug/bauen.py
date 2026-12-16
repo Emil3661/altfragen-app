@@ -24,7 +24,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kern
-from faecher import BUILD, FAECHER, QUELLE
+from faecher import BUILD, FAECHER, MEDITRICKS, QUELLE
 
 
 def _fmt():
@@ -786,6 +786,83 @@ def vorlesung_einbauen(fach, daten, quelle, fehler):
         'nurAltfragen': nur_raenge}
 
 
+# ---------- Meditricks je Thema ----------
+
+# Adresse eines Meditricks-Videos: https://www.meditricks.de/<slug>/. Der Slug hat nur Kleinbuchstaben, Ziffern,
+# _ und -, dieselbe Regel prüft die App vor jedem Link
+MEDITRICKS_ADRESSE = re.compile(r'https://www\.meditricks\.de/([a-z0-9_-]{2,80})/')
+MEDITRICKS_STAND = ('nicht begonnen', 'gestartet', 'abgeschlossen', None)
+
+
+def meditricks_einbauen(fach, daten, quelle, fehler):
+    """Meditricks-Videos je Thema als themen[].meditricks an die Fragendaten hängen, nur fehlerfrei.
+
+    Rein: Fragendaten und die Zuordnung aller Fächer {"stand", "faecher": {"<fach>": {"themen": [{"rang", "titel",
+    "meditricks": [{"titel", "url", "stand", "dauer_min", "alt", "sicherheit"}]}]}}}. Raus: Zahl der Themen ohne
+    Eintrag in der Zuordnung, ändert daten: je Thema mit Video 'meditricks' = [{"titel", "slug", "min", "gesehen",
+    "rand", "alt"}], sichere zuerst, sonst in Reihenfolge der Quelle; 'gesehen', 'rand' (= unsicher) und 'alt' nur,
+    wenn wahr; dazu 'meditricksStand' = Datum der Zuordnung. In 'fehler' landen: Rang ohne Thema, abweichender
+    Thementitel (die Ränge wären verrutscht), Video ohne Titel, Adresse außerhalb von meditricks.de, unbekannter
+    Stand oder Sicherheit, Dauer keine ganze Zahl, Datum der Zuordnung fehlt.
+    """
+    vorher = len(fehler)
+    eintrag = (quelle.get('faecher') or {}).get(fach) if isinstance(quelle, dict) else None
+    if not isinstance(eintrag, dict) or not isinstance(eintrag.get('themen'), list):
+        fehler.append(f'Meditricks: keine Themenliste für {fach!r}')
+        return 0
+    themen = {t['rang']: t for t in daten['themen']}
+    neu = {}
+    for z in eintrag['themen']:
+        rang = z.get('rang') if isinstance(z, dict) else None
+        t = themen.get(rang)
+        if t is None:
+            fehler.append(f'Meditricks: kein Thema mit Rang {rang!r}')
+            continue
+        if z.get('titel') != t['titel']:
+            fehler.append(f'Meditricks Thema {rang}: Titel {z.get("titel")!r} statt {t["titel"]!r}')
+            continue
+        videos = []
+        for m in z.get('meditricks') or []:
+            ort = f'Meditricks Thema {rang}'
+            titel = m.get('titel') if isinstance(m, dict) else None
+            if not isinstance(titel, str) or not titel.strip():
+                fehler.append(f'{ort}: Video ohne Titel')
+                continue
+            ort = f'{ort}, {titel!r}'
+            adresse = MEDITRICKS_ADRESSE.fullmatch(m.get('url') or '')
+            dauer = m.get('dauer_min')
+            if not adresse:
+                fehler.append(f'{ort}: Adresse {m.get("url")!r} nicht nach {MEDITRICKS_ADRESSE.pattern}')
+            if m.get('stand') not in MEDITRICKS_STAND:
+                fehler.append(f'{ort}: Stand {m.get("stand")!r} unbekannt')
+            if m.get('sicherheit') not in ('sicher', 'unsicher'):
+                fehler.append(f'{ort}: Sicherheit {m.get("sicherheit")!r} unbekannt')
+            # bool ist in Python auch int, deshalb eigens ausgeschlossen
+            if dauer is not None and (not isinstance(dauer, int) or isinstance(dauer, bool) or dauer <= 0):
+                fehler.append(f'{ort}: Dauer {dauer!r} ist keine Minutenzahl')
+            if not adresse:
+                continue
+            # Felder nur, wenn sie etwas sagen: {**({...} if b else {})} fügt den Eintrag nur bei wahrem b ein
+            videos.append({'titel': titel.strip(), 'slug': adresse.group(1),
+                           **({'min': dauer} if dauer else {}),
+                           **({'gesehen': True} if m.get('stand') in ('gestartet', 'abgeschlossen') else {}),
+                           **({'rand': True} if m.get('sicherheit') == 'unsicher' else {}),
+                           **({'alt': True} if m.get('alt') is True else {})})
+        # sorted ist stabil: sichere (rand fehlt) vor unsicheren, innerhalb gleicher Art bleibt die Reihenfolge
+        if videos:
+            neu[rang] = sorted(videos, key=lambda v: v.get('rand', False))
+    stand = quelle.get('stand')
+    if not (isinstance(stand, str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}', stand)):
+        fehler.append(f'Meditricks: Stand {stand!r} ist kein Datum JJJJ-MM-TT')
+    if len(fehler) > vorher:
+        return 0
+    # Stand der Zuordnung: Ab hier heißt ein Thema ohne Video, dass Meditricks keins hat
+    daten['meditricksStand'] = stand
+    for rang, videos in neu.items():
+        themen[rang]['meditricks'] = videos
+    return len(themen) - len({z['rang'] for z in eintrag['themen']})
+
+
 # ---------- Ablauf ----------
 
 def lesen(pfad):
@@ -857,6 +934,14 @@ def main(argv):
         else:
             fehler.append(f'Vorlesungsdatei fehlt: {cfg["vorlesung"]}')
 
+    # Meditricks-Videos je Thema aus der gemeinsamen Zuordnung; ohne die Datei (anderer Rechner) baut es ohne Links
+    ohne_meditricks = None
+    if os.path.exists(MEDITRICKS):
+        with open(MEDITRICKS, encoding='utf-8-sig') as d:
+            ohne_meditricks = meditricks_einbauen(fach, daten, json.load(d), fehler)
+    else:
+        print(f'Hinweis: Meditricks-Zuordnung fehlt ({MEDITRICKS}), baue ohne Links')
+
     if fehler:
         print(f'{len(fehler)} Abweichungen, nichts geschrieben:')
         for f in fehler:
@@ -893,6 +978,13 @@ def main(argv):
         je = ', '.join(f'{sum(1 for v in vl if v["abdeckung"] == a)} {a}' for a in ABDECKUNG)
         nur = ', '.join(str(r) for r in daten['vorlesung']['nurAltfragen']) or 'keins'
         print(f'Vorlesung: {len(vl)} Vorlesungen ({je}), Themen nur in Altfragen: {nur}')
+    if ohne_meditricks is not None:
+        mt = [t['meditricks'] for t in daten['themen'] if 'meditricks' in t]
+        # all(...) = jedes Video des Themas ist nur am Rand
+        rand = sum(1 for v in mt if all(x.get('rand') for x in v))
+        print(f'Meditricks: {len(mt) - rand} Themen mit sicherem Video, {rand} nur am Rand, '
+              f'{len(daten["themen"]) - len(mt)} ohne, {sum(len(v) for v in mt)} Links'
+              + (f', {ohne_meditricks} Themen fehlen in der Zuordnung' if ohne_meditricks else ''))
     print(f'geschrieben: {ziel}')
     return 0
 

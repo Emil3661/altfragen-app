@@ -476,5 +476,71 @@ class Vorlesung(unittest.TestCase):
         self.assertIn('vorlesung', d)
 
 
+class Meditricks(unittest.TestCase):
+    # Gültige Zuordnung zu den Themen 1 und 2 der Vektoren: Thema 1 mit drei Videos, Thema 2 ohne
+    def video(self, **x):
+        return {'id': 1, 'titel': 'Apfel', 'url': 'https://www.meditricks.de/apfel-1/', 'stand': 'nicht begonnen',
+                'dauer_min': 9, 'alt': False, 'sicherheit': 'sicher', 'quelle': 'katalog', **x}
+
+    def quelle(self, *videos, titel='Obst'):
+        return {'stand': '2026-12-15', 'faecher': {'test': {'themen': [
+            {'rang': 1, 'titel': titel, 'meditricks': list(videos), 'luecke': False},
+            {'rang': 2, 'titel': 'Gemüse', 'meditricks': [], 'luecke': True}]}}}
+
+    def bauen_mit(self, quelle):
+        d, fehler = json.loads(json.dumps(DATEN)), []
+        ohne = bauen.meditricks_einbauen('test', d, quelle, fehler)
+        return d, fehler, ohne
+
+    def test_einbau(self):
+        # Unsichere hinter die sicheren, Reihenfolge sonst wie in der Quelle; Felder nur, wenn wahr; Fragen unberührt
+        d, fehler, ohne = self.bauen_mit(self.quelle(
+            self.video(titel='Rand', url='https://www.meditricks.de/rand/', sicherheit='unsicher', stand=None,
+                       dauer_min=None, alt=True),
+            self.video(stand='gestartet'),
+            self.video(titel='Birne', url='https://www.meditricks.de/hepatitis_c/', stand='abgeschlossen')))
+        self.assertEqual((fehler, ohne, d['meditricksStand']), ([], 0, '2026-12-15'))
+        self.assertEqual(d['themen'][0]['meditricks'], [
+            {'titel': 'Apfel', 'slug': 'apfel-1', 'min': 9, 'gesehen': True},
+            {'titel': 'Birne', 'slug': 'hepatitis_c', 'min': 9, 'gesehen': True},
+            {'titel': 'Rand', 'slug': 'rand', 'rand': True, 'alt': True}])
+        self.assertNotIn('meditricks', d['themen'][1])
+        self.assertEqual([q for t in d['themen'] for q in t['fragen']], [q for t in DATEN['themen'] for q in t['fragen']])
+
+    def test_fehlendes_thema_zaehlt(self):
+        # Ein Thema der Fragendaten fehlt in der Zuordnung: kein Fehler, aber gezählt
+        q = self.quelle(self.video())
+        q['faecher']['test']['themen'].pop()
+        d, fehler, ohne = self.bauen_mit(q)
+        self.assertEqual((fehler, ohne), ([], 1))
+
+    def test_formfehler(self):
+        # Je Fall eine Abweichung; jeder ist ein Fehler, und es entsteht kein Feld
+        anderes_fach = self.quelle(self.video())
+        anderes_fach['faecher'] = {'andere': anderes_fach['faecher']['test']}
+        faelle = {
+            'Titel verrutscht': self.quelle(self.video(), titel='Birne'),
+            'fremde Adresse': self.quelle(self.video(url='https://www.meditricks.de.evil.com/apfel/')),
+            'Pfad in der Adresse': self.quelle(self.video(url='https://www.meditricks.de/a/../b/')),
+            'http': self.quelle(self.video(url='http://www.meditricks.de/apfel/')),
+            'Stand unbekannt': self.quelle(self.video(stand='halb')),
+            'Sicherheit unbekannt': self.quelle(self.video(sicherheit='vielleicht')),
+            'Dauer Text': self.quelle(self.video(dauer_min='9')),
+            'Dauer bool': self.quelle(self.video(dauer_min=True)),
+            'Titel leer': self.quelle(self.video(titel=' ')),
+            'Datum fehlt': {**self.quelle(self.video()), 'stand': None},
+            'Fach fehlt': anderes_fach,
+        }
+        rang = self.quelle(self.video())
+        rang['faecher']['test']['themen'][1]['rang'] = 9
+        faelle['Rang ohne Thema'] = rang
+        for name, quelle in faelle.items():
+            with self.subTest(name):
+                d, fehler, _ = self.bauen_mit(quelle)
+                self.assertTrue(fehler)
+                self.assertNotIn('meditricksStand', d)
+                self.assertNotIn('meditricks', d['themen'][0])
+
+
 if __name__ == '__main__':
     unittest.main()

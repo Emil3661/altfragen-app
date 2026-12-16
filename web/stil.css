@@ -154,6 +154,14 @@ div.uhr { cursor: default; font-size: 15px; }
 .amboss { font-size: 13px; color: var(--leise); margin-top: -12px; padding-left: 2px; line-height: 1.7; overflow-wrap: anywhere; }
 .amboss-name { font-size: 11px; font-weight: 700; letter-spacing: .6px; margin-right: 3px; }
 .amboss .amboss-link { padding: 8px 0; }
+/* Meditricks-Videos im Thema: eine Zeile je Video, ganze Zeile tippbar (mindestens 44 px), Titel links unterstrichen,
+   rechts ✓ und Minuten, Linie zwischen den Zeilen */
+.mt-liste { display: flex; flex-direction: column; }
+.mt-video { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; color: var(--text); text-decoration: none; border-top: 1px solid var(--linie); }
+.mt-video:first-child { border-top: 0; }
+.mt-titel { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); overflow-wrap: anywhere; }
+.mt-info { color: var(--leise); font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mt-ok { color: var(--gut); }
 /* Kompakte Auflösung: Eingeklappte Gründe stehen in einer Hülle mit Höhe 0 (Rasterzeile 0fr), „Alle Gründe“ zieht sie
    auf volle Höhe (1fr); visibility nimmt Eingeklapptes auch aus der Vorlesefunktion */
 .grund-klapp { display: grid; grid-template-rows: 0fr; visibility: hidden; }

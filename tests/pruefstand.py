@@ -13,7 +13,8 @@ Ablauf:
    Handys sehen und das Handy danach die des Laptops. Konsolenfehler und HTTP-Fehler zählen als Fehler.
    Am Handy dazu die AMBOSS-Links (Adresse, nur nach dem Lösen, keine Wischfläche), am Laptop kompakte Auflösung
    an und aus und die Tastatur, auch in der Probeklausur. AMBOSS-IDs, die Drive noch fehlen, kommen aus build/.
-   Auf beiden Geräten Vorlesung gegen Altfragen: Knopf nur bei MiBi, Bildschirm wie die Daten, Thema öffnen, zurück.
+   Am Handy die Meditricks-Videos im Thema (Adressen, Klappfeld Rand, ✓, Tipp öffnet Tab, Thema ohne Video);
+   fehlen sie auf Drive noch, kommen sie aus build/. Auf beiden Geräten Vorlesung gegen Altfragen: Knopf nur bei MiBi, Bildschirm wie die Daten, Thema öffnen, zurück.
    Fehlt der Abgleich auf Drive noch, kommt er aus build/.
 
 Nicht im CI (kein test_ im Namen): braucht Chrome, Playwright und die Drive-Dateien.
@@ -136,6 +137,9 @@ def daten_vorbereiten():
     n = sum(amboss_ids_einsetzen(f['id']) for f in faecher)
     if n:
         print(f'   {n} AMBOSS-IDs aus build/ in die Kopie übernommen (Drive trägt sie noch nicht)')
+    n = sum(meditricks_einsetzen(f['id']) for f in faecher)
+    if n:
+        print(f'   Meditricks-Videos aus build/ in die Kopie übernommen: {n} Themen')
     vl = [f['name'] for f in faecher if vorlesung_einsetzen(f['id'])]
     if vl:
         print(f'   Vorlesung gegen Altfragen aus build/ in die Kopie übernommen: {", ".join(vl)}')
@@ -170,6 +174,27 @@ def amboss_ids_einsetzen(fach):
                 n += 1
     if n:
         ziel.write_text(json.dumps(daten, ensure_ascii=False), 'utf-8')
+    return n
+
+
+def meditricks_einsetzen(fach):
+    """Meditricks-Videos je Thema (Felder meditricks, meditricksStand) aus build/fragen-<fach>.json in die Kopie von
+    Drive übernehmen, solange die Fragen auf Drive sie noch nicht tragen. Verbunden über Rang und Titel des Themas,
+    nie über die Position. Raus: Zahl der Themen, die Videos bekamen."""
+    quelle = REPO / 'build' / f'fragen-{fach}.json'
+    neu = json.loads(quelle.read_text('utf-8')) if quelle.exists() else {}
+    ziel = FERN / f'fragen-{fach}.json'
+    daten = json.loads(ziel.read_text('utf-8'))
+    if 'meditricksStand' not in neu or 'meditricksStand' in daten:
+        return 0
+    videos = {(t['rang'], t['titel']): t['meditricks'] for t in neu['themen'] if 'meditricks' in t}
+    n = 0
+    for t in daten['themen']:
+        if (t['rang'], t['titel']) in videos:
+            t['meditricks'] = videos[(t['rang'], t['titel'])]
+            n += 1
+    daten['meditricksStand'] = neu['meditricksStand']
+    ziel.write_text(json.dumps(daten, ensure_ascii=False), 'utf-8')
     return n
 
 
@@ -1235,6 +1260,70 @@ def amboss_pruefen(g, fach, name):
     g.start()
 
 
+# ---------- Meditricks ----------
+MEDITRICKS = 'https://www.meditricks.de/'
+
+
+def meditricks_pruefen(g, fach, name):
+    """Handy: Im Thema stehen die sicheren Videos als Liste, die nur am Rand im Klappfeld „Am Rand (n)“, jede Zeile
+    mit der Adresse aus den Daten, neuer Tab ohne Opener und Referrer, ✓ genau bei gesehenen. Ein Tipp öffnet das
+    Video in einem neuen Tab. Ein Thema ohne Video sagt das, sofern die Daten eine Zuordnung tragen."""
+    p = g.page
+    daten = json.loads((FERN / f'fragen-{fach}.json').read_text('utf-8'))
+    themen = [t for t in daten['themen'] if t.get('meditricks')]
+    # Am liebsten ein Thema mit sicheren und Rand-Videos
+    t = next((t for t in themen if any(v.get('rand') for v in t['meditricks'])
+              and not all(v.get('rand') for v in t['meditricks'])), themen[0] if themen else None)
+    if not pruefe(t is not None, f'{g.name}: kein Thema mit Meditricks in {name}'):
+        return
+    sicher = [v for v in t['meditricks'] if not v.get('rand')]
+    rand = [v for v in t['meditricks'] if v.get('rand')]
+    # Meditricks selbst nicht aufrufen: Der neue Tab bekommt eine leere Seite
+    g.ctx.route(MEDITRICKS + '**', lambda r: r.fulfill(status=200, content_type='text/html', body='<p>Meditricks</p>'))
+    g.fach(name)
+    thema_oeffnen(g, t['rang'])
+    karte = p.locator('section.karte', has_text='1 · Meditricks')
+    links = karte.locator('a.mt-video')
+    ist = [links.nth(i).get_attribute('href') for i in range(links.count())]
+    soll = [MEDITRICKS + v['slug'] + '/' for v in sicher + rand]
+    pruefe(ist == soll, f'{g.name}: Meditricks-Links {ist}, erwartet {soll}')
+    for i in range(links.count()):
+        rel = (links.nth(i).get_attribute('rel') or '').split()
+        pruefe(links.nth(i).get_attribute('target') == '_blank' and 'noopener' in rel and 'noreferrer' in rel,
+               f'{g.name}: Meditricks-Link ohne neuen Tab, noopener oder noreferrer')
+    pruefe(karte.locator('a.mt-video .mt-ok').count() == sum(1 for v in t['meditricks'] if v.get('gesehen')),
+           f'{g.name}: Zahl der ✓ an den Meditricks-Videos falsch')
+    if rand:
+        summary = karte.locator('details.mehr > summary')
+        pruefe(summary.inner_text().strip() == f'{"Am Rand" if sicher else "Nur am Rand"} ({len(rand)})',
+               f'{g.name}: Klappfeld Rand heißt {summary.inner_text()!r}')
+        pruefe(not karte.locator('details.mehr a.mt-video').first.is_visible(), f'{g.name}: Rand-Videos nicht eingeklappt')
+    # Ruhiger Tipp auf das erste sichtbare Video: neuer Tab mit seiner Adresse, das Thema bleibt
+    try:
+        with g.ctx.expect_page(timeout=5000) as neu:
+            links.first.tap()
+        pruefe(neu.value.url == soll[0], f'{g.name}: Meditricks-Tab öffnet {neu.value.url}')
+        neu.value.close()
+    except Exception:
+        pruefe(False, f'{g.name}: Tipp auf ein Meditricks-Video öffnet keinen Tab')
+    pruefe(p.locator('text=1 · Meditricks zum Thema, ganz').count() == 1, f'{g.name}: Meditricks-Tipp hat das Thema verlassen')
+    # Ein Thema ohne Video: der Satz statt einer Liste
+    ohne = next((x for x in daten['themen'] if not x.get('meditricks')), None)
+    if ohne and daten.get('meditricksStand'):
+        p.click('.kopf .zurueck')
+        p.wait_for_selector('.balken')
+        p.click('.kopf .zurueck')
+        g.start()
+        thema_oeffnen(g, ohne['rang'])
+        karte = p.locator('section.karte', has_text='1 · Meditricks')
+        pruefe(karte.locator('a.mt-video').count() == 0 and karte.locator('text=Kein passendes Video bei Meditricks.').count() == 1,
+               f'{g.name}: Thema {ohne["rang"]} ohne Video zeigt keinen Hinweis')
+    p.click('.kopf .zurueck')
+    p.wait_for_selector('.balken')
+    p.click('.kopf .zurueck')
+    g.start()
+
+
 # ---------- Vorlesung gegen Altfragen ----------
 # Texte einer Liste von Knoten, ohne Leerraum außen
 TEXTE_JS = 'xs => xs.map(x => x.textContent.trim())'
@@ -1595,6 +1684,8 @@ def main():
                 a = next((f for f in kreuzen if f['id'] == 'innere'), kreuzen[0])
                 amboss_pruefen(g, a['id'], a['name'])
                 print('   AMBOSS-Links ok' if not FEHLER else f'   AMBOSS-Links ({len(FEHLER)} Fehler bisher)')
+                meditricks_pruefen(g, a['id'], a['name'])
+                print('   Meditricks ok' if not FEHLER else f'   Meditricks ({len(FEHLER)} Fehler bisher)')
                 wischen_dauer(g, kreuzen[-1]['id'], kreuzen[-1]['name'])
                 print('   Dauerwischen ok' if not FEHLER else f'   Dauerwischen ({len(FEHLER)} Fehler bisher)')
                 zuruecksetzen_pruefen(g, kreuzen[0]['id'], kreuzen[0]['name'])
