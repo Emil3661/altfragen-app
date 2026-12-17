@@ -93,6 +93,9 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         if not u.path.startswith('/_fern/'):
+            # Immer die ganze Datei statt „unverändert“ (304): Der Vergleich der Änderungszeiten hielte die neue Fassung
+            # für die alte, wenn ihre Dateien älter sind als der Commit der alten
+            del self.headers['If-Modified-Since']
             return super().do_GET()
         datei = FERN / unquote(u.path[len('/_fern/'):])
         if not datei.is_file():
@@ -1788,6 +1791,8 @@ def main():
         g.page.click('.zahnrad')
         version = g.page.locator('text=/^Version /').inner_text()
         print('   ', version)
+        soll = re.search(r"VERSION = '([\d.]+)'", (REPO / 'web' / 'app.js').read_text('utf-8')).group(1)
+        pruefe(version.startswith(f'Version {soll} '), f'Update: es läuft {version!r} statt {soll}')
         g.page.click('.kopf .zurueck')
         g.start()
         if did:
