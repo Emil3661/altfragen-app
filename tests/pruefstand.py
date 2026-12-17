@@ -1134,7 +1134,7 @@ def hoehe_und_thema_ende(g, fach, name):
     p.wait_for_selector('.balken')
     p.evaluate('window.scrollTo(0, document.documentElement.scrollHeight / 2)')
     # Erst das Ende des Bildschirmwechsels abwarten, feste Wartezeit reicht unter Last nicht
-    p.wait_for_function('document.getAnimations().length === 0')
+    pruefe(warten_bis(lambda: p.evaluate('document.getAnimations().length') == 0, 10), f'{g.name}: Bildschirmwechsel endet nicht')
     y0 = p.evaluate('window.scrollY')
     # Die Karte, deren Mitte der Bildschirmmitte am nächsten liegt: Genau in der Mitte kann auch eine Lücke sein
     p.evaluate('''() => {
