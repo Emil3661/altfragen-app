@@ -1133,9 +1133,14 @@ def hoehe_und_thema_ende(g, fach, name):
     p.click('button:text-is("Themen")')
     p.wait_for_selector('.balken')
     p.evaluate('window.scrollTo(0, document.documentElement.scrollHeight / 2)')
-    g.warte()
+    # Erst das Ende des Bildschirmwechsels abwarten, feste Wartezeit reicht unter Last nicht
+    p.wait_for_function('document.getAnimations().length === 0')
     y0 = p.evaluate('window.scrollY')
-    p.evaluate("document.elementFromPoint(innerWidth / 2, innerHeight / 2).closest('.balken').click()")
+    # Die Karte, deren Mitte der Bildschirmmitte am nächsten liegt: Genau in der Mitte kann auch eine Lücke sein
+    p.evaluate('''() => {
+      const abstand = k => { const r = k.getBoundingClientRect(); return Math.abs((r.top + r.bottom) / 2 - innerHeight / 2); };
+      [...document.querySelectorAll('.balken')].reduce((a, b) => (abstand(b) < abstand(a) ? b : a)).click();
+    }''')
     p.wait_for_selector('text=1 · Meditricks zum Thema, ganz')
     p.click('.kopf .zurueck')
     p.wait_for_selector('.balken')
