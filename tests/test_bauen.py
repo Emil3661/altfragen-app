@@ -383,6 +383,29 @@ class M2(unittest.TestCase):
                 self.assertTrue(fehler)
                 self.assertNotIn('m2', d['themen'][0])
 
+    def test_kapitel_im_m2(self):
+        # Jedes Kapitel mit ID bekommt m2 true oder false, an allen Orten und über die ID; gezählt wird je ID einmal.
+        # Ohne ID bleibt es ohne Feld, ohne Einstufung oder mit anderem Wert als true/false ist es ein Fehler
+        d = {'themen': [{'rang': 1, 'm2': {'kapitel': [{'titel': 'A', 'wert': 2, 'id': 'aaa'}, {'titel': 'O', 'wert': 0}]},
+                         'blueprint': [{'titel': 'B', 'm2': {'kapitel': [{'titel': 'B', 'wert': 0, 'id': 'bbb'}]}}]},
+                        {'rang': 2, 'm2': {'links': [{'titel': 'B', 'id': 'bbb'}]}}, {'rang': 3}],
+             'ohneAltfrage': [{'titel': 'C', 'm2': {'kapitel': [{'titel': 'A', 'wert': 2, 'id': 'aaa'}]}}]}
+        fehler = []
+        zahl = bauen.m2_kapitel_einbauen(d, {'kapitel': {'aaa': {'m2': True}, 'bbb': {'m2': False}}}, fehler)
+        self.assertEqual((zahl, fehler), ((1, 1), []))
+        t1, t2, _ = d['themen']
+        self.assertEqual([k.get('m2') for k in t1['m2']['kapitel']], [True, None])
+        self.assertIs(t1['blueprint'][0]['m2']['kapitel'][0]['m2'], False)
+        self.assertIs(t2['m2']['links'][0]['m2'], False)
+        self.assertIs(d['ohneAltfrage'][0]['m2']['kapitel'][0]['m2'], True)
+        for name, quelle in (('fehlt', {'kapitel': {'aaa': {'m2': True}}}), ('kein bool', {'kapitel': {
+                'aaa': {'m2': True}, 'bbb': {'m2': 'nein'}}}), ('kein Eintrag', {'kapitel': {'aaa': {'m2': True}, 'bbb': False}}),
+                ('ohne Feld', {}), ('keine Einstufung', [])):
+            with self.subTest(name):
+                fehler = []
+                bauen.m2_kapitel_einbauen(json.loads(json.dumps(d)), quelle, fehler)
+                self.assertTrue(fehler)
+
     def test_formfehler(self):
         rang = str(DATEN['themen'][0]['rang'])
         ohne_richtig = {**self.FALL, 'optionen': [{**o, 'richtig': False} for o in self.FALL['optionen']]}

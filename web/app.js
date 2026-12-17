@@ -6,7 +6,7 @@
   const M = Markdown;
   const D = Drive;
   const BEREICH = 'https://www.googleapis.com/auth/drive.file';
-  const VERSION = '1.28';
+  const VERSION = '1.29';
 
   // ---------- Ablage im Browser (IndexedDB) ----------
   // Schlüssel-Wert-Speicher: konfig, fragen:<fach>, fortschritt:<fach>. Größer als localStorage erlaubt.
@@ -775,10 +775,14 @@
   }
 
   // AMBOSS-Kapitel als kleiner Link in einem neuen Tab; ohne gültige ID (ältere Daten) nur der Name als Text.
-  // noopener: Die neue Seite bekommt keinen Zugriff auf die App; noreferrer: AMBOSS erfährt nicht, woher der Aufruf kommt
+  // noopener: Die neue Seite bekommt keinen Zugriff auf die App; noreferrer: AMBOSS erfährt nicht, woher der Aufruf kommt.
+  // Stoff des M2 (Feld m2) weiß, der Rest grau; ohne das Feld (ältere Daten) Farbe des Texts drumherum
   function ambossLink(k) {
     const adresse = K.ambossAdresse(k.id);
-    return adresse ? el('a', { class: 'amboss-link', href: adresse, target: '_blank', rel: 'noopener noreferrer', text: k.titel }) : k.titel;
+    if (!adresse) return k.titel;
+    const stufe = k.m2 === true ? ' im-m2' : k.m2 === false ? ' nicht-m2' : '';
+    const titel = { ' im-m2': 'Stoff des M2', ' nicht-m2': 'nicht im M2-Katalog' }[stufe];
+    return el('a', { class: 'amboss-link' + stufe, href: adresse, target: '_blank', rel: 'noopener noreferrer', title: titel, text: k.titel });
   }
   // Kapitel eines Themas mit gültiger AMBOSS-ID, höchster IMPPact zuerst wie in den Daten, danach Kapitel ohne
   // IMPPact (links, nur bei geschätztem Wert)
@@ -813,6 +817,11 @@
       punkte(3), ' bis ', punkte(5), ' sehr oft'];
     if (marken.some(m2Geschaetzt)) teile.push(' · ', punkte(1, ' geschaetzt'), ' geschätzt, kein AMBOSS-Kapitel');
     if (marken.some(m => m.kein)) teile.push(' · ', punkte(0, ' kein'), ' kein M2');
+    // Farben der Kapitelnamen nur erklären, wenn die Daten die Kennzeichnung tragen
+    if (marken.some(m => [...(m.kapitel || []), ...(m.links || [])].some(k => typeof k.m2 === 'boolean'))) {
+      teile.push(el('br'), 'AMBOSS-Kapitel: ', el('span', { class: 'im-m2', text: 'weiß' }), ' im M2 (IMPP-Katalog), ',
+        el('span', { class: 'nicht-m2', text: 'grau' }), ' nicht');
+    }
     return el('p', { class: 'unter klein m2-legende' }, ...teile);
   }
 

@@ -141,6 +141,9 @@ def daten_vorbereiten():
     n = sum(amboss_links_einsetzen(f['id']) for f in faecher)
     if n:
         print(f'   AMBOSS-Kapitel ohne IMPPact aus build/ in die Kopie übernommen: {n} Themen')
+    n = sum(m2_kapitel_einsetzen(f['id']) for f in faecher)
+    if n:
+        print(f'   Kennzeichnung M2 aus build/ in die Kopie übernommen: {n} AMBOSS-Kapitel')
     n = sum(meditricks_einsetzen(f['id']) for f in faecher)
     if n:
         print(f'   Meditricks-Videos aus build/ in die Kopie übernommen: {n} Themen')
@@ -199,6 +202,33 @@ def amboss_links_einsetzen(fach):
     if n:
         ziel.write_text(json.dumps(daten, ensure_ascii=False), 'utf-8')
     return n
+
+
+def m2_kapitel_einsetzen(fach):
+    """Kennzeichnung der AMBOSS-Kapitel (Feld m2 an kapitel und links) aus build/fragen-<fach>.json in die Kopie von
+    Drive übernehmen, solange die Fragen auf Drive sie noch nicht tragen. Verbunden über die AMBOSS-ID. Raus: Zahl der
+    gekennzeichneten Kapitel."""
+    quelle = REPO / 'build' / f'fragen-{fach}.json'
+    if not quelle.exists():
+        return 0
+    stufen = {k['id']: k['m2'] for k in kapitel_alle(json.loads(quelle.read_text('utf-8'))) if 'm2' in k}
+    ziel = FERN / f'fragen-{fach}.json'
+    daten = json.loads(ziel.read_text('utf-8'))
+    n = 0
+    for k in kapitel_alle(daten):
+        if 'm2' not in k and k.get('id') in stufen:
+            k['m2'] = stufen[k['id']]
+            n += 1
+    if n:
+        ziel.write_text(json.dumps(daten, ensure_ascii=False), 'utf-8')
+    return n
+
+
+def kapitel_alle(daten):
+    """Alle AMBOSS-Kapitel der Fragendaten: Themen, ihre Blueprint-Felder und Kernfakten ohne Altfrage."""
+    for t in daten['themen'] + daten.get('ohneAltfrage', []):
+        for m in [t.get('m2') or {}] + [b.get('m2') or {} for b in t.get('blueprint', [])]:
+            yield from m.get('kapitel', []) + m.get('links', [])
 
 
 def meditricks_einsetzen(fach):
@@ -1304,6 +1334,49 @@ def amboss_links_pruefen(g, faecher):
     g.start()
 
 
+def m2_kapitel_pruefen(g, faecher):
+    """Handy: Kapitel im M2 sind weiß (--text), die übrigen grau (--leise), jedes nach seinem Feld in den Daten, im
+    Thema und unter der gelösten Frage; die Legende unter der Themenliste erklärt beide Farben. Geprüft am ersten
+    Thema mit beiden Arten, dessen erste Frage sich antippen lässt."""
+    p = g.page
+    for f in faecher:
+        daten = json.loads((FERN / f'fragen-{f["id"]}.json').read_text('utf-8'))
+        kapitel = lambda t: (t.get('m2') or {}).get('kapitel', []) + (t.get('m2') or {}).get('links', [])
+        t = next((t for t in daten['themen'] if {k.get('m2') for k in kapitel(t)} == {True, False}
+                  and all('id' in k for k in kapitel(t)) and t['fragen'] and t['fragen'][0]['typ'] in ('positiv', 'negativ')), None)
+        if t:
+            break
+    else:
+        return pruefe(False, f'{g.name}: kein Thema mit Kapiteln im M2 und außerhalb')
+    # Die Farben der Variablen so, wie der Browser sie ausrechnet, zum Vergleich mit den Links
+    farben = p.evaluate('''() => ['--text', '--leise'].map(v => {
+        const s = document.createElement('span'); s.style.color = `var(${v})`; document.body.append(s);
+        const f = getComputedStyle(s).color; s.remove(); return f; })''')
+    soll = [[k['titel'], farben[0] if k['m2'] else farben[1]] for k in kapitel(t)]
+
+    def farben_pruefen(ort, wo):
+        ist = p.eval_on_selector_all(ort, 'ls => ls.map(l => [l.textContent, getComputedStyle(l).color])')
+        pruefe(ist == soll, f'{g.name}: {wo} Farben der Kapitel {ist}, erwartet {soll}')
+    pruefe(farben[0] != farben[1], f'{g.name}: --text und --leise sind gleich')
+    g.fach(f['name'])
+    thema_oeffnen(g, t['rang'])
+    farben_pruefen('#app > .m2-zeile .amboss-link', 'Thema')
+    p.locator('#app > .m2-zeile').screenshot(path=str(BILDER / 'm2-kapitel-thema.png'))
+    thema_runde_starten(g)
+    irgendwie_beantworten(g)
+    farben_pruefen('#app .amboss .amboss-link', 'Frage')
+    p.locator('#app .amboss').screenshot(path=str(BILDER / 'm2-kapitel-frage.png'))
+    for _ in range(2):
+        p.click('.kopf .zurueck')
+    p.wait_for_selector('.balken')
+    legende = p.locator('.m2-legende')
+    pruefe(legende.count() and legende.locator('.im-m2').count() == 1 and legende.locator('.nicht-m2').count() == 1,
+           f'{g.name}: Legende ohne die Farben der Kapitel')
+    legende.screenshot(path=str(BILDER / 'm2-kapitel-legende.png'))
+    p.click('.kopf .zurueck')
+    g.start()
+
+
 # ---------- Meditricks ----------
 MEDITRICKS = 'https://www.meditricks.de/'
 
@@ -1729,6 +1802,7 @@ def main():
                 amboss_pruefen(g, a['id'], a['name'])
                 print('   AMBOSS-Links ok' if not FEHLER else f'   AMBOSS-Links ({len(FEHLER)} Fehler bisher)')
                 amboss_links_pruefen(g, kreuzen)
+                m2_kapitel_pruefen(g, kreuzen)
                 meditricks_pruefen(g, a['id'], a['name'])
                 print('   Meditricks ok' if not FEHLER else f'   Meditricks ({len(FEHLER)} Fehler bisher)')
                 wischen_dauer(g, kreuzen[-1]['id'], kreuzen[-1]['name'])
