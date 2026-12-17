@@ -8,7 +8,8 @@ sonst sieben Tage vor der Klausur. 'kernfakten' = Markdown-Datei mit Kernfakten 
 M2-Marke, Klappfeld und eigenen Fällen je Thema (Aufbau in FORMAT.md), liegt wie die Fragen nur lokal.
 'vorlesung' = JSON-Datei mit dem Abgleich der Vorlesungsfolien gegen die Themen (Aufbau in FORMAT.md), nur lokal.
 MEDITRICKS = Zuordnung der Meditricks-Videos zu den Themen aller Fächer (Aufbau in FORMAT.md), nur lokal.
-Aufruf: from faecher import FAECHER, REPO, BUILD, DRIVE_APP, QUELLE, MEDITRICKS
+M2_KAPITEL = Einstufung aller AMBOSS-Kapitel der App, ob sie Stoff des M2 sind (Aufbau in FORMAT.md), nur lokal.
+Aufruf: from faecher import FAECHER, REPO, BUILD, DRIVE_APP, QUELLE, MEDITRICKS, M2_KAPITEL
 """
 import os
 
@@ -24,6 +25,7 @@ QUELLE = os.environ.get('ALTFRAGEN_WORK', 'C:/Users/joong/altfragen_work').repla
 FACHORDNER = os.environ.get('ALTFRAGEN_FACHORDNER', 'C:/Users/joong/altfragen').replace('\\', '/')
 DRIVE_APP = 'G:/Meine Ablage/01 Studium/Organisation/Altfragen-App'
 MEDITRICKS = f'{QUELLE}/meditricks/zuordnung.json'
+M2_KAPITEL = f'{QUELLE}/impp/m2kapitel/m2_kapitel.json'
 
 # Lernskript und Probeklausuren je Fach, wie sie in der App stehen: lokal in app_quellen/<fach>, kein Skript
 # setzt diesen Ordner neu. bauen.py prüft gegen das Lernskript und liest die Probeklausuren von dort.

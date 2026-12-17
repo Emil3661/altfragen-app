@@ -151,6 +151,9 @@ div.uhr { cursor: default; font-size: 15px; }
 /* AMBOSS-Kapitel als Links: in der Farbe des Texts drumherum, nur fein unterstrichen. Unter einer gelösten Frage
    eine kleine Zeile dicht unter „Kern ›“; das Polster vergrößert die Tippfläche, ohne die Zeile höher zu machen */
 .amboss-link { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
+/* Kapitel, die Stoff des M2 sind, weiß; die übrigen grau und blasser unterstrichen. Das Grau bleibt gut lesbar */
+.im-m2 { color: var(--text); }
+.nicht-m2 { color: var(--leise); text-decoration-color: color-mix(in srgb, currentColor 25%, transparent); }
 .amboss { font-size: 13px; color: var(--leise); margin-top: -12px; padding-left: 2px; line-height: 1.7; overflow-wrap: anywhere; }
 .amboss-name { font-size: 11px; font-weight: 700; letter-spacing: .6px; margin-right: 3px; }
 .amboss .amboss-link { padding: 8px 0; }

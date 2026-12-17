@@ -24,7 +24,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kern
-from faecher import BUILD, FAECHER, MEDITRICKS, QUELLE
+from faecher import BUILD, FAECHER, M2_KAPITEL, MEDITRICKS, QUELLE
 
 
 def _fmt():
@@ -684,6 +684,38 @@ def m2_einbauen(fach, daten, quelle, fehler):
                              for o in gemischt]})
 
 
+def m2_kapitel_einbauen(daten, quelle, fehler):
+    """Jedes AMBOSS-Kapitel als Stoff des M2 oder nicht kennzeichnen, damit die App beide verschieden färbt.
+
+    Rein: daten nach m2_einbauen und blueprint_verteilen, dazu die Einstufung {"kapitel": {"<AMBOSS-ID>": {"m2":
+    true|false, ...}}}. Raus: (Zahl der M2-Kapitel, Zahl der übrigen), jede ID einmal gezählt; ändert daten: Feld 'm2'
+    an jedem Kapitel mit ID in 'kapitel' und 'links'. Verbunden über die ID. Fehlt ein Kapitel in der Einstufung oder
+    ist sein Wert nicht true oder false, landet das in 'fehler', damit kein neues Kapitel ungekennzeichnet bleibt.
+    """
+    stufen = quelle.get('kapitel') if isinstance(quelle, dict) else None
+    if not isinstance(stufen, dict):
+        fehler.append('M2-Kapitel: Einstufung ohne Feld kapitel')
+        return 0, 0
+    gezaehlt = {}
+    # Alle Orte mit M2-Marke: Themen, ihre Blueprint-Felder und Kernfakten ohne Altfrage
+    orte = [(f'Thema {t["rang"]}', t) for t in daten['themen']]
+    orte += [(f'Thema {t["rang"]}, {b["titel"]!r}', b) for t in daten['themen'] for b in t.get('blueprint', [])]
+    orte += [(f'ohne Altfrage {t["titel"]!r}', t) for t in daten.get('ohneAltfrage', [])]
+    for ort, t in orte:
+        m = t.get('m2') or {}
+        for k in m.get('kapitel', []) + m.get('links', []):
+            if 'id' not in k:
+                continue
+            e = stufen.get(k['id'])
+            # bool prüfen statt „wahr“: ein Text wie "nein" wäre sonst auch wahr
+            if not isinstance(e, dict) or not isinstance(e.get('m2'), bool):
+                fehler.append(f'M2-Kapitel {ort}: {k["titel"]!r} ({k["id"]}) ist nicht eingestuft')
+                continue
+            k['m2'] = gezaehlt[k['id']] = e['m2']
+    ja = sum(gezaehlt.values())
+    return ja, len(gezaehlt) - ja
+
+
 def blueprint_verteilen(daten, fehler):
     """Zugeordnete Kernfakten als Klappfeld „Aus dem Blueprint“ an ihr Altfragen-Thema hängen.
 
@@ -945,6 +977,14 @@ def main(argv):
     # Zugeordnete Kernfakten in ihr Thema, erst jetzt, damit die M2-Marke über den Titel schon dran ist
     blueprint_verteilen(daten, fehler)
 
+    # Stoff des M2 oder nicht, je AMBOSS-Kapitel; ohne die Datei (anderer Rechner) baut es ohne Kennzeichnung
+    m2_kapitel = None
+    if os.path.exists(M2_KAPITEL):
+        with open(M2_KAPITEL, encoding='utf-8-sig') as d:
+            m2_kapitel = m2_kapitel_einbauen(daten, json.load(d), fehler)
+    else:
+        print(f'Hinweis: Einstufung der M2-Kapitel fehlt ({M2_KAPITEL}), baue ohne Kennzeichnung')
+
     # Vorlesung gegen Altfragen, nur wenn das Fach eine Datei dafür nennt; eigener Teil der Daten ohne Einfluss auf
     # Plan und Lernstand. utf-8-sig liest Dateien mit und ohne Byte-Order-Mark
     if cfg.get('vorlesung'):
@@ -992,6 +1032,8 @@ def main(argv):
         print(f'M2: {len(m2)} Themen mit Marke, {sum(1 for t in m2 if "m2kern" in t)} mit Klappfeld, '
               f'{sum(1 for q in alle if q.get("m2fall"))} eigene Fälle, '
               f'{sum(1 for t in daten.get("ohneAltfrage", []) if "m2" in t)} ohne Altfrage mit Marke')
+    if m2_kapitel and any(m2_kapitel):
+        print(f'AMBOSS-Kapitel: {m2_kapitel[0]} im M2, {m2_kapitel[1]} nicht')
     if 'vorlesung' in daten:
         vl = daten['vorlesung']['vorlesungen']
         # Zahl je Abdeckung in der Reihenfolge viel, teils, kaum
